@@ -1,6 +1,13 @@
 /*
  * This config file is for the SDL application
+ *
+ * MINIMAL HEADLESS BUILD - Focus on kernel/thread/tick inspection
+ * This configuration disables UI, voice, tags, and audio to create
+ * a minimal build for examining the kernel threading and tick mechanism.
  */
+
+/* Enable headless/minimal kernel build mode */
+#define MINIMAL_KERNEL_BUILD
 
 /* We don't run on hardware directly */
 #define CONFIG_PLATFORM (PLATFORM_HOSTED|PLATFORM_SDL)
@@ -9,34 +16,41 @@
 /* For Rolo and boot loader */
 #define MODEL_NUMBER 100
 
-#define MODEL_NAME   "Rockbox"
+#define MODEL_NAME   "Rockbox Minimal Kernel"
 
 #define USB_NONE
 
 
 
 
+/* ============================================
+ * UI FEATURES - DISABLED for headless build
+ * NOTE: HAVE_LCD_COLOR kept for bitmap compilation,
+ *       but actual LCD rendering is skipped in main.c
+ * ============================================ */
+
 /* define this if you have a colour LCD */
-#define HAVE_LCD_COLOR
+#define HAVE_LCD_COLOR  /* Kept for bitmap compilation only */
 
 /* define this if you want album art for this target */
-#define HAVE_ALBUMART
+/* #define HAVE_ALBUMART */
 
 /* define this to enable bitmap scaling */
-#define HAVE_BMP_SCALING
+/* #define HAVE_BMP_SCALING */
 
 /* define this to enable JPEG decoding */
-#define HAVE_JPEG
+/* #define HAVE_JPEG */
 
 /* define this if you have access to the quickscreen */
-#define HAVE_QUICKSCREEN
+/* #define HAVE_QUICKSCREEN */
 
 /* define this if you would like tagcache to build on this target */
-#define HAVE_TAGCACHE
+/* #define HAVE_TAGCACHE */
 
-/* LCD dimensions
+/* LCD dimensions - Minimal for headless build
  *
  * overriden by configure for application builds */
+/* Keep standard format for bitmap compilation */
 #ifndef LCD_WIDTH
 #define LCD_WIDTH  320
 #endif
@@ -48,42 +62,46 @@
 #define LCD_DEPTH  24
 #define LCD_PIXELFORMAT RGB888
 
-/* define this to indicate your device's keypad */
-#define HAVE_TOUCHSCREEN
-#define HAVE_BUTTON_DATA
+/* define this to indicate your device's keypad - DISABLED for headless build */
+/* #define HAVE_TOUCHSCREEN */
+/* #define HAVE_BUTTON_DATA */
 
 /* define this if you have a real-time clock */
 #define CONFIG_RTC RTC_HOSTED
 
+/* ============================================
+ * AUDIO/CODEC FEATURES - DISABLED for headless build
+ * ============================================ */
+
 /* The number of bytes reserved for loadable codecs */
-#define CODEC_SIZE 0x100000
+#define CODEC_SIZE 0x100000  /* Keep defined for compilation */
 
 /* The number of bytes reserved for loadable plugins */
-#define PLUGIN_BUFFER_SIZE 0x80000
+#define PLUGIN_BUFFER_SIZE 0x80000  /* Keep defined for compilation */
 
-#define AB_REPEAT_ENABLE
-
-
+/* #define AB_REPEAT_ENABLE */
 
 
-#define HAVE_SCROLLWHEEL
-#define CONFIG_KEYPAD SDL_PAD
 
-/* Use SDL audio/pcm in a SDL app build */
-#define HAVE_SDL
-#define HAVE_SDL_AUDIO
+/* Input devices - DISABLED for headless build */
+/* #define HAVE_SCROLLWHEEL */
+#define CONFIG_KEYPAD SDL_PAD  /* Keep defined for compilation */
 
-#define HAVE_SW_TONE_CONTROLS 
+/* Use SDL audio/pcm in a SDL app build - Keep for linking */
+#define HAVE_SDL  /* Keep SDL for basic platform support */
+#define HAVE_SDL_AUDIO  /* Keep for linking, but don't use at runtime */
+
+/* #define HAVE_SW_TONE_CONTROLS */ 
 
 /* Define this to the CPU frequency */
 /*
 #define CPU_FREQ 48000000
 */
 
-#define CONFIG_LCD LCD_COWOND2
+/* #define CONFIG_LCD LCD_COWOND2 */ /* DISABLED for headless build */
 
 /* Define this if a programmable hotkey is mapped */
-#define HAVE_HOTKEY
+/* #define HAVE_HOTKEY */ /* DISABLED for headless build */
 
 #define BOOTDIR "/.rockbox"
 

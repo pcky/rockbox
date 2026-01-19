@@ -214,3 +214,9 @@ const struct button_mapping* target_get_context_mapping(int context)
     }
     return button_context_standard;
 }
+
+/* Wrapper function for compatibility with action.c */
+const struct button_mapping* get_context_mapping(int context)
+{
+    return target_get_context_mapping(context);
+}

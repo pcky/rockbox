@@ -173,6 +173,9 @@ int main(void)
     CHART(">init");
     init();
     CHART("<init");
+
+#ifndef MINIMAL_KERNEL_BUILD
+    /* UI initialization - only in full build mode */
     FOR_NB_SCREENS(i)
     {
         screens[i].clear_display();
@@ -180,9 +183,14 @@ int main(void)
     }
     list_init();
     tree_init();
+#else
+    printf("Minimal build: Skipping screen clear and tree init\n");
+#endif
 #if defined(HAVE_DEVICEDATA) && !defined(BOOTLOADER) /* SIMULATOR */
     verify_device_data();
 #endif
+
+#ifndef MINIMAL_KERNEL_BUILD
     /* Keep the order of this 3
      * Must be done before any code uses the multi-screen API */
 #ifdef HAVE_USBSTACK
@@ -211,8 +219,11 @@ int main(void)
         }
     }
 #endif
+#else
+    printf("Minimal build: Skipping USB stack, key remap, and playback log\n");
+#endif
 
-#ifdef AUTOROCK
+#if defined(AUTOROCK) && !defined(MINIMAL_KERNEL_BUILD)
     {
         char filename[MAX_PATH];
         const char *file =
@@ -229,17 +240,64 @@ int main(void)
     }
 #endif /* #ifdef AUTOROCK */
 
+#ifndef MINIMAL_KERNEL_BUILD
     global_status.last_volume_change = 0;
+#endif
     /* no calls INIT_ATTR functions after this point anymore!
      * see definition of INIT_ATTR in config.h */
+
+#ifndef MINIMAL_KERNEL_BUILD
+    /* Original UI mode - with menus and full functionality */
     CHART(">root_menu");
     root_menu();
+#else
+    /* MINIMAL HEADLESS BUILD - Kernel monitoring mode */
+    printf("===========================================\n");
+    printf("Rockbox Minimal Kernel Build\n");
+    printf("===========================================\n");
+    printf("Kernel initialized successfully!\n");
+    printf("Entering kernel monitoring loop...\n");
+    printf("Press Ctrl+C to exit\n");
+    printf("===========================================\n\n");
+
+    /* Main monitoring loop - keeps the kernel running */
+    long last_tick = current_tick;
+    unsigned long iteration = 0;
+
+    while(1)
+    {
+        sleep(HZ * 5);  /* Sleep for 5 seconds */
+        iteration++;
+
+        long ticks_elapsed = current_tick - last_tick;
+        last_tick = current_tick;
+
+        printf("[%lu] Tick: %ld (delta: %ld, expected: %d)\n",
+               iteration, current_tick, ticks_elapsed, HZ * 5);
+
+        /* Log every 10 iterations (50 seconds) */
+        if (iteration % 10 == 0)
+        {
+            printf("--- Kernel Status Report ---\n");
+            printf("  Runtime: %ld ticks (%ld seconds)\n",
+                   current_tick, current_tick / HZ);
+            printf("  Iterations: %lu\n", iteration);
+            printf("  Tick frequency: %d HZ\n", HZ);
+            printf("----------------------------\n\n");
+        }
+    }
+#endif
 }
 
 /* The disk isn't ready at boot, rblogo is stored in bin and erased after boot */
 int show_logo_boot( void ) INIT_ATTR;
 int show_logo_boot( void )
 {
+#ifdef MINIMAL_KERNEL_BUILD
+    /* Minimal headless build - no logo to show */
+    printf("Rockbox Minimal Kernel Build - Version %s\n", rbversion);
+    return 0;
+#else
     unsigned char version[32];
     int font_h, ver_w;
     snprintf(version, sizeof(version), "Ver. %s", rbversion);
@@ -278,6 +336,7 @@ int show_logo_boot( void )
     sleep(HZ); /* sim is too fast to see logo */
 #endif
     return 0;
+#endif /* MINIMAL_KERNEL_BUILD */
 }
 
 #ifdef HAVE_DIRCACHE
@@ -395,6 +454,9 @@ static void init(void)
     paths_init();
 #endif
     enable_irq();
+
+#ifndef MINIMAL_KERNEL_BUILD
+    /* UI initialization - only in full build mode */
     lcd_init();
 #ifdef HAVE_REMOTE_LCD
     lcd_remote_init();
@@ -404,8 +466,13 @@ static void init(void)
     font_init();
     show_logo_boot();
     button_init();
-    powermgmt_init();
     backlight_init();
+#else
+    /* Minimal headless build - skip UI initialization */
+    printf("Minimal build: Skipping LCD, font, button, and backlight init\n");
+#endif
+
+    powermgmt_init();
     unicode_init();
 #ifdef HAVE_MULTIVOLUME
     init_volume_names();
@@ -424,41 +491,83 @@ static void init(void)
 #if CONFIG_TUNER
     radio_init();
 #endif
+
+#ifndef MINIMAL_KERNEL_BUILD
+    /* GUI/UI initialization - only in full build mode */
     /* Keep the order of this 3 (viewportmanager handles statusbars)
      * Must be done before any code uses the multi-screen API */
     gui_syncstatusbar_init(&statusbars);
     gui_sync_skin_init();
     sb_skin_init();
     viewportmanager_init();
+#else
+    /* Minimal headless build - skip GUI initialization */
+    printf("Minimal build: Skipping GUI and viewport init\n");
+#endif
 
     storage_init();
+
+#ifndef MINIMAL_KERNEL_BUILD
+    /* Audio initialization - only in full build mode */
     pcm_init();
     dsp_init();
+#else
+    printf("Minimal build: Skipping PCM and DSP init\n");
+#endif
+
+#ifndef MINIMAL_KERNEL_BUILD
+    /* Settings system - only in full build mode */
     settings_reset();
     settings_load();
     settings_apply(true);
     init_battery_tables();
-#ifdef HAVE_DIRCACHE
+#else
+    printf("Minimal build: Skipping settings and battery init\n");
+#endif
+
+#if defined(HAVE_DIRCACHE) && !defined(MINIMAL_KERNEL_BUILD)
     init_dircache(true);
     init_dircache(false);
 #endif
-#ifdef HAVE_TAGCACHE
+
+#if defined(HAVE_TAGCACHE) && !defined(MINIMAL_KERNEL_BUILD)
     init_tagcache();
 #endif
+
+#ifndef MINIMAL_KERNEL_BUILD
+    /* UI-related subsystems - only in full build mode */
     tree_mem_init();
     filetype_init();
     playlist_init();
     shortcuts_init();
+#else
+    printf("Minimal build: Skipping tree, filetype, playlist, shortcuts init\n");
+#endif
 
+#ifndef MINIMAL_KERNEL_BUILD
+    /* Audio - only in full build mode */
     audio_init();
     talk_announce_voice_invalid(); /* notify user w/ voice prompt if voice file invalid */
+#else
+    printf("Minimal build: Skipping audio init\n");
+#endif
+
+#ifndef MINIMAL_KERNEL_BUILD
+    /* Skins - only in full build mode */
     settings_apply_skins();
+#else
+    printf("Minimal build: Skipping skin application\n");
+#endif
 
 /* do USB last so prompt (if enabled) can work correctly if USB was inserted with device off,
  * also doesn't hurt that it will display the nice pretty backdrop this way too. */
-#ifndef USB_NONE
+#if !defined(USB_NONE) && !defined(MINIMAL_KERNEL_BUILD)
     usb_init();
     usb_start_monitoring();
+#else
+    #ifdef MINIMAL_KERNEL_BUILD
+    printf("Minimal build: Skipping USB init\n");
+    #endif
 #endif
 }
 
