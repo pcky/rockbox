@@ -20,7 +20,9 @@
  *
  ****************************************************************************/
 #include "config.h"
+#include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "string-extra.h"
 #include "core_alloc.h"
 #include "misc.h"
@@ -71,7 +73,137 @@
 #include "statusbar-skinned.h"
 #include "skin_display.h"
 
+#ifdef HEADLESSAPP
+#include <sys/ioctl.h>
+#include <unistd.h>
+#endif
+
 void skin_render(struct gui_wps *gwps, unsigned refresh_mode);
+
+#ifdef HEADLESSAPP
+static bool headless_tui_mode(void)
+{
+    static int cached = -1;
+    if (cached < 0)
+    {
+        const char *env = getenv("ROCKBOX_HEADLESS_TUI");
+        cached = (env && *env && strcmp(env, "0") != 0) ? 1 : 0;
+    }
+    return cached == 1;
+}
+
+static int headless_term_cols(void)
+{
+    struct winsize ws;
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0)
+        return ws.ws_col;
+    return 80;
+}
+
+static void headless_format_time(unsigned long ms, char *buf, size_t sz)
+{
+    unsigned long sec = ms / 1000;
+    unsigned long min = sec / 60;
+    sec %= 60;
+    snprintf(buf, sz, "%lu:%02lu", min, sec);
+}
+
+static bool headless_tui_render_wps(enum skinnable_screens skin, enum screen_type screen)
+{
+    static struct mp3entry *last_id3 = NULL;
+    static unsigned long last_elapsed_sec = ULONG_MAX;
+    static int last_audio_state = -1;
+    static bool last_paused = false;
+    struct wps_state *st;
+    struct mp3entry *id3;
+    const char *title = "(no track)";
+    const char *artist = "-";
+    const char *album = "-";
+    const char *status = "Stopped";
+    char et[32], tt[32];
+    char bar[96];
+    int audio_st, cols, barw, fill, i;
+    unsigned long elapsed = 0, length = 0, elapsed_sec = 0;
+    bool paused = false;
+
+    if (!headless_tui_mode() || skin != WPS || screen != SCREEN_MAIN)
+        return false;
+
+    st = get_wps_state();
+    id3 = st ? st->id3 : NULL;
+    audio_st = audio_status();
+    paused = st ? st->paused : false;
+
+    if (audio_st & AUDIO_STATUS_PLAY)
+        status = paused ? "Paused" : "Playing";
+
+    if (id3)
+    {
+        if (id3->title && *id3->title)
+            title = id3->title;
+        else if (id3->path[0])
+        {
+            const char *base = strrchr(id3->path, '/');
+            title = base ? base + 1 : id3->path;
+        }
+        if (id3->artist && *id3->artist)
+            artist = id3->artist;
+        if (id3->album && *id3->album)
+            album = id3->album;
+        elapsed = id3->elapsed;
+        length = id3->length;
+        elapsed_sec = elapsed / 1000;
+    }
+
+    if (last_id3 == id3 &&
+        last_elapsed_sec == elapsed_sec &&
+        last_audio_state == audio_st &&
+        last_paused == paused)
+    {
+        return true;
+    }
+
+    last_id3 = id3;
+    last_elapsed_sec = elapsed_sec;
+    last_audio_state = audio_st;
+    last_paused = paused;
+
+    cols = headless_term_cols();
+    barw = cols - 24;
+    if (barw < 12)
+        barw = 12;
+    if (barw > (int)sizeof(bar) - 3)
+        barw = (int)sizeof(bar) - 3;
+
+    fill = 0;
+    if (length > 0)
+        fill = (int)((elapsed * barw) / length);
+    if (fill < 0)
+        fill = 0;
+    if (fill > barw)
+        fill = barw;
+
+    bar[0] = '[';
+    for (i = 0; i < barw; i++)
+        bar[i + 1] = (i < fill) ? '=' : '-';
+    bar[barw + 1] = ']';
+    bar[barw + 2] = '\0';
+
+    headless_format_time(elapsed, et, sizeof(et));
+    headless_format_time(length, tt, sizeof(tt));
+
+    printf("\033[2J\033[H");
+    printf("Rockbox TUI  WPS\n");
+    printf("State: %s\n", status);
+    printf("Title : %s\n", title);
+    printf("Artist: %s\n", artist);
+    printf("Album : %s\n", album);
+    printf("%s %s / %s\n", bar, et, tt);
+    printf("Keys: Space/Enter play-pause, h/l prev-next, q back, m menu, x context, n/p vol\n");
+    fflush(stdout);
+    return true;
+}
+#endif
 
 /* update a skinned screen, update_type is WPS_REFRESH_* values.
  * Usually it should only be WPS_REFRESH_NON_STATIC
@@ -87,6 +219,11 @@ void skin_update(enum skinnable_screens skin, enum screen_type screen,
     bool cuesheet_update = (id3 != NULL ? cuesheet_subtrack_changed(id3) : false);
     if (cuesheet_update)
         skin_request_full_update(skin);
+
+#ifdef HEADLESSAPP
+    if (headless_tui_render_wps(skin, screen))
+        return;
+#endif
 
     skin_render(gwps, skin_do_full_update(skin, screen) ?
                         SKIN_REFRESH_ALL : update_type);

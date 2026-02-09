@@ -161,6 +161,12 @@
 static void init(void);
 
 #ifdef HEADLESSAPP
+static bool headless_tui_mode_enabled(void)
+{
+    const char *env = getenv("ROCKBOX_HEADLESS_TUI");
+    return env && *env && strcmp(env, "0") != 0;
+}
+
 static void headless_autoplay_start(void)
 {
     const char *playlist_path = getenv("ROCKBOX_HEADLESS_PLAYLIST");
@@ -279,7 +285,7 @@ int main(void)
     CHART(">init");
     init();
     CHART("<init");
-#ifndef HEADLESSAPP
+#if !defined(HEADLESSAPP)
     FOR_NB_SCREENS(i)
     {
         screens[i].clear_display();
@@ -287,6 +293,17 @@ int main(void)
     }
     list_init();
     tree_init();
+#else
+    if (headless_tui_mode_enabled())
+    {
+        FOR_NB_SCREENS(i)
+        {
+            screens[i].clear_display();
+            screens[i].update();
+        }
+        list_init();
+        tree_init();
+    }
 #endif
 #if defined(HAVE_DEVICEDATA) && !defined(BOOTLOADER) /* SIMULATOR */
     verify_device_data();
@@ -339,39 +356,42 @@ int main(void)
 
     global_status.last_volume_change = 0;
 #ifdef HEADLESSAPP
-    headless_autoplay_start();
-    long next_skip_tick = current_tick + 10 * HZ;
-    bool print_stats = false;
-    const char *stats_env = getenv("ROCKBOX_HEADLESS_STATS");
-    if (stats_env && *stats_env && strcmp(stats_env, "0") != 0)
-        print_stats = true;
-
-    while (1)
+    if (!headless_tui_mode_enabled())
     {
-        int st = audio_status();
-        if ((st & AUDIO_STATUS_PLAY) && (long)(current_tick - next_skip_tick) >= 0)
-        {
-            audio_next();
-            fprintf(stderr, "headlessapp: skip to next track at tick=%ld\n", current_tick);
-            next_skip_tick = current_tick + 10 * HZ;
-        }
-        else if (!(st & AUDIO_STATUS_PLAY))
-        {
-            /* Don't queue skip commands after playback has ended/stopped. */
-            next_skip_tick = current_tick + 10 * HZ;
-        }
+        headless_autoplay_start();
+        long next_skip_tick = current_tick + 10 * HZ;
+        bool print_stats = false;
+        const char *stats_env = getenv("ROCKBOX_HEADLESS_STATS");
+        if (stats_env && *stats_env && strcmp(stats_env, "0") != 0)
+            print_stats = true;
 
-        if (print_stats)
+        while (1)
         {
-            size_t pcm_bufsize = pcmbuf_get_bufsize();
-            size_t pcm_free = pcmbuf_free();
-            size_t pcm_used = pcm_bufsize - pcm_free;
-            fprintf(stderr,
-                    "headlessapp: tick=%ld filebuf=%ld/%zu pcm=%zu/%zu desc=%d/%d\n",
-                    current_tick, audio_filebufused(), audio_get_filebuflen(),
-                    pcm_used, pcm_bufsize, pcmbuf_used_descs(), pcmbuf_descs());
+            int st = audio_status();
+            if ((st & AUDIO_STATUS_PLAY) && (long)(current_tick - next_skip_tick) >= 0)
+            {
+                audio_next();
+                fprintf(stderr, "headlessapp: skip to next track at tick=%ld\n", current_tick);
+                next_skip_tick = current_tick + 10 * HZ;
+            }
+            else if (!(st & AUDIO_STATUS_PLAY))
+            {
+                /* Don't queue skip commands after playback has ended/stopped. */
+                next_skip_tick = current_tick + 10 * HZ;
+            }
+
+            if (print_stats)
+            {
+                size_t pcm_bufsize = pcmbuf_get_bufsize();
+                size_t pcm_free = pcmbuf_free();
+                size_t pcm_used = pcm_bufsize - pcm_free;
+                fprintf(stderr,
+                        "headlessapp: tick=%ld filebuf=%ld/%zu pcm=%zu/%zu desc=%d/%d\n",
+                        current_tick, audio_filebufused(), audio_get_filebuflen(),
+                        pcm_used, pcm_bufsize, pcmbuf_used_descs(), pcmbuf_descs());
+            }
+            sleep(HZ);
         }
-        sleep(HZ);
     }
 #endif
     /* no calls INIT_ATTR functions after this point anymore!
@@ -546,8 +566,11 @@ static void init(void)
     FOR_NB_SCREENS(i)
         global_status.font_id[i] = FONT_SYSFIXED;
     font_init();
-#ifndef HEADLESSAPP
+#if !defined(HEADLESSAPP)
     show_logo_boot();
+#elif defined(HEADLESSAPP)
+    if (headless_tui_mode_enabled())
+        show_logo_boot();
 #endif
     button_init();
     powermgmt_init();
@@ -570,13 +593,21 @@ static void init(void)
 #if CONFIG_TUNER
     radio_init();
 #endif
-#ifndef HEADLESSAPP
+#if !defined(HEADLESSAPP)
     /* Keep the order of this 3 (viewportmanager handles statusbars)
      * Must be done before any code uses the multi-screen API */
     gui_syncstatusbar_init(&statusbars);
     gui_sync_skin_init();
     sb_skin_init();
     viewportmanager_init();
+#elif defined(HEADLESSAPP)
+    if (headless_tui_mode_enabled())
+    {
+        gui_syncstatusbar_init(&statusbars);
+        gui_sync_skin_init();
+        sb_skin_init();
+        viewportmanager_init();
+    }
 #endif
 
     storage_init();

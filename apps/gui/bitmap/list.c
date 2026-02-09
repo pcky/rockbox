@@ -43,6 +43,14 @@
 #include "debug.h"
 #include "line.h"
 
+#ifdef HEADLESSAPP
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+#endif
+
 #define ICON_PADDING 1
 #define ICON_PADDING_S "1"
 
@@ -65,6 +73,99 @@ int gui_list_get_item_offset(struct gui_synclist * gui_list, int item_width,
                              struct viewport *vp);
 bool list_display_title(struct gui_synclist *list, enum screen_type screen);
 int list_get_nb_lines(struct gui_synclist *list, enum screen_type screen);
+
+#ifdef HEADLESSAPP
+static bool headless_tui_mode(void)
+{
+    static int cached = -1;
+    if (cached < 0)
+    {
+        const char *env = getenv("ROCKBOX_HEADLESS_TUI");
+        cached = (env && *env && strcmp(env, "0") != 0) ? 1 : 0;
+    }
+    return cached == 1;
+}
+
+static int headless_tui_terminal_rows(void)
+{
+    struct winsize ws;
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_row > 0)
+        return ws.ws_row;
+    return 24;
+}
+
+static bool headless_tui_render_list(struct screen *display, struct gui_synclist *list)
+{
+    static int last_selected = -1;
+    static int last_start = -1;
+    static int last_count = -1;
+    static const char *last_title = NULL;
+    int i;
+
+    if (!headless_tui_mode() || display->screen_type != SCREEN_MAIN)
+        return false;
+
+    if (last_selected == list->selected_item &&
+        last_start == list->start_item[SCREEN_MAIN] &&
+        last_count == list->nb_items &&
+        last_title == list->title)
+    {
+        return true;
+    }
+
+    last_selected = list->selected_item;
+    last_start = list->start_item[SCREEN_MAIN];
+    last_count = list->nb_items;
+    last_title = list->title;
+
+    int rows = headless_tui_terminal_rows();
+    int max_items = rows > 6 ? rows - 6 : 1;
+    int nb_lines = MIN(max_items, list_get_nb_lines(list, SCREEN_MAIN));
+    int start = list->start_item[SCREEN_MAIN];
+    int end = MIN(list->nb_items, start + nb_lines);
+
+    printf("\033[2J\033[H");
+    printf("Rockbox TUI  %s\n", list->title ? list->title : "(no title)");
+    printf("Keys: j/k or arrows, Enter/Space select, h/left back, m menu, q back, x WPS\n");
+    if (list->nb_items > 0)
+        printf("Items %d-%d of %d\n\n", start + 1, end, list->nb_items);
+    else
+        printf("Items 0-0 of 0\n\n");
+
+    for (i = start; i < end; i++)
+    {
+        char textbuf[SIMPLELIST_MAX_LINELENGTH];
+        const char *s = list->callback_get_item_name ?
+            list->callback_get_item_name(i, list->data,
+                                         (unsigned char *)textbuf, sizeof(textbuf)) :
+            "";
+        const char *entry = "";
+        char cleanbuf[SIMPLELIST_MAX_LINELENGTH];
+        int pos = 0;
+
+        if (P2ID((unsigned char *)s) <= VOICEONLY_DELIMITER)
+            entry = P2STR((unsigned char *)s);
+
+        while (*entry == '\t' && pos < (int)sizeof(cleanbuf) - 2)
+        {
+            cleanbuf[pos++] = ' ';
+            cleanbuf[pos++] = ' ';
+            entry++;
+        }
+
+        while (*entry && pos < (int)sizeof(cleanbuf) - 1)
+        {
+            unsigned char ch = (unsigned char)*entry++;
+            cleanbuf[pos++] = isprint(ch) ? (char)ch : '.';
+        }
+        cleanbuf[pos] = '\0';
+
+        printf("%c %s\n", (i == list->selected_item) ? '>' : ' ', cleanbuf);
+    }
+    fflush(stdout);
+    return true;
+}
+#endif
 
 void gui_synclist_scroll_stop(struct gui_synclist *lists)
 {
@@ -215,6 +316,11 @@ void list_draw(struct screen *display, struct gui_synclist *list)
         callback_draw_item = list->callback_draw_item;
     else
         callback_draw_item = _default_listdraw_fn;
+
+#ifdef HEADLESSAPP
+    if (headless_tui_render_list(display, list))
+        return;
+#endif
 
     struct viewport * last_vp = display->set_viewport(parent);
     display->clear_viewport();
