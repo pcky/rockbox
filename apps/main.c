@@ -163,11 +163,25 @@ static void init(void);
 #ifdef HEADLESSAPP
 static void headless_autoplay_start(void)
 {
+    const char *playlist_path = getenv("ROCKBOX_HEADLESS_PLAYLIST");
     const char *path = getenv("ROCKBOX_HEADLESS_MP3");
-    if (path == NULL || *path == '\0')
+    bool playlist_explicit = playlist_path && *playlist_path;
+    bool mp3_explicit = path && *path;
+
+    if (!playlist_explicit && !mp3_explicit)
+        playlist_path = ".headless-autoplay.m3u8";
+
+    bool use_playlist = playlist_explicit || !mp3_explicit;
+    if (!use_playlist && (path == NULL || *path == '\0'))
         path = "sample.mp3";
 
-    if (!file_exists(path))
+    if (use_playlist && !file_exists(playlist_path))
+    {
+        fprintf(stderr, "headlessapp: playlist file not found: %s\n", playlist_path);
+        return;
+    }
+
+    if (!use_playlist && !file_exists(path))
     {
         fprintf(stderr, "headlessapp: sample file not found: %s\n", path);
         return;
@@ -175,24 +189,25 @@ static void headless_autoplay_start(void)
 
     char dir[MAX_PATH];
     char file[MAX_PATH];
-    const char *slash = strrchr(path, '/');
+    const char *src = use_playlist ? playlist_path : path;
+    const char *slash = strrchr(src, '/');
 
     if (slash)
     {
-        size_t dlen = slash - path;
+        size_t dlen = slash - src;
         if (dlen == 0)
             dlen = 1;
         if (dlen >= sizeof(dir))
             dlen = sizeof(dir) - 1;
 
-        memcpy(dir, path, dlen);
+        memcpy(dir, src, dlen);
         dir[dlen] = '\0';
         strmemccpy(file, slash + 1, sizeof(file));
     }
     else
     {
         strmemccpy(dir, ".", sizeof(dir));
-        strmemccpy(file, path, sizeof(file));
+        strmemccpy(file, src, sizeof(file));
     }
 
     global_settings.repeat_mode = REPEAT_OFF;
@@ -203,35 +218,47 @@ static void headless_autoplay_start(void)
     global_status.volume = sound_max(SOUND_VOLUME);
     sound_set(SOUND_VOLUME, global_status.volume);
 
-    char autoplay_pl[MAX_PATH];
-    int fd;
-    int n = snprintf(autoplay_pl, sizeof(autoplay_pl),
-                     "%s/.headless-autoplay.m3u8", dir);
-    if (n < 0 || n >= (int)sizeof(autoplay_pl))
+    if (use_playlist)
     {
-        fprintf(stderr, "headlessapp: autoplay playlist path too long\n");
-        return;
+        if (playlist_create(dir, file) == -1)
+        {
+            fprintf(stderr, "headlessapp: playlist_create failed for %s\n", playlist_path);
+            return;
+        }
     }
-
-    fd = open(autoplay_pl, O_CREAT | O_WRONLY | O_TRUNC, 0666);
-    if (fd < 0)
+    else
     {
-        fprintf(stderr, "headlessapp: failed to create %s\n", autoplay_pl);
-        return;
-    }
+        char autoplay_pl[MAX_PATH];
+        int fd;
+        int n = snprintf(autoplay_pl, sizeof(autoplay_pl),
+                         "%s/.headless-autoplay.m3u8", dir);
+        if (n < 0 || n >= (int)sizeof(autoplay_pl))
+        {
+            fprintf(stderr, "headlessapp: autoplay playlist path too long\n");
+            return;
+        }
 
-    fdprintf(fd, "%s\n", path);
-    close(fd);
+        fd = open(autoplay_pl, O_CREAT | O_WRONLY | O_TRUNC, 0666);
+        if (fd < 0)
+        {
+            fprintf(stderr, "headlessapp: failed to create %s\n", autoplay_pl);
+            return;
+        }
 
-    if (playlist_create(dir, ".headless-autoplay.m3u8") == -1)
-    {
-        fprintf(stderr, "headlessapp: playlist_create failed for %s\n", autoplay_pl);
-        return;
+        fdprintf(fd, "%s\n", path);
+        close(fd);
+
+        if (playlist_create(dir, ".headless-autoplay.m3u8") == -1)
+        {
+            fprintf(stderr, "headlessapp: playlist_create failed for %s\n", autoplay_pl);
+            return;
+        }
     }
 
     playlist_start(0, 0, 0);
     audio_resume();
-    fprintf(stderr, "headlessapp: started playback for %s\n", path);
+    fprintf(stderr, "headlessapp: started playback for %s\n",
+            use_playlist ? playlist_path : path);
 }
 #endif
 
@@ -311,6 +338,7 @@ int main(void)
     global_status.last_volume_change = 0;
 #ifdef HEADLESSAPP
     headless_autoplay_start();
+    long next_skip_tick = current_tick + 10 * HZ;
     bool print_stats = false;
     const char *stats_env = getenv("ROCKBOX_HEADLESS_STATS");
     if (stats_env && *stats_env && strcmp(stats_env, "0") != 0)
@@ -318,6 +346,13 @@ int main(void)
 
     while (1)
     {
+        if ((long)(current_tick - next_skip_tick) >= 0)
+        {
+            audio_next();
+            fprintf(stderr, "headlessapp: skip to next track at tick=%ld\n", current_tick);
+            next_skip_tick += 10 * HZ;
+        }
+
         if (print_stats)
         {
             size_t pcm_bufsize = pcmbuf_get_bufsize();

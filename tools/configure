@@ -34,6 +34,7 @@ sysfont="08-Schumacher-Clean"
 app_lcd_width=
 app_lcd_height=
 app_lcd_orientation=
+headless_codec_install_dir=
 
 # Properly retain command line arguments containing spaces
 cmdline=
@@ -434,7 +435,7 @@ simcc () {
 
  sdl=`findsdl $winbuild`
 
- if [ -n `echo $app_type | grep "sdl"` ]; then
+ if echo "$app_type" | grep -q "sdl"; then
     if [ -z "$sdl" ]; then
         echo "configure didn't find ${sdl_config}, which indicates that you"
         echo "don't have SDL (properly) installed. Please correct and"
@@ -526,7 +527,7 @@ EOF
    fi
  fi
 
- if [ -n `echo $app_type | grep "sdl"` ] && [ -z "$thread_support" ] \
+ if echo "$app_type" | grep -q "sdl" && [ -z "$thread_support" ] \
     && [ "$ARG_THREAD_SUPPORT" != "0" ]; then
    thread_support="HAVE_SDL_THREADS"
    if [ "$ARG_THREAD_SUPPORT" = "1" ]; then
@@ -3238,6 +3239,7 @@ fi
     t_cpu="hosted"
     t_manufacturer="headless"
     t_model="app"
+    headless_codec_install_dir="rockbox/codecs"
     ;;
 
    144|samsungypr0)
@@ -4938,6 +4940,7 @@ export RBDIR=${rbdir}
 export ROCKBOX_SHARE_PATH=${sharedir}
 export ROCKBOX_BINARY_PATH=${bindir}
 export ROCKBOX_LIBRARY_PATH=${libdir}
+export HEADLESS_CODEC_INSTALL_DIR=${headless_codec_install_dir}
 export SDLCONFIG=${sdl}
 export LCDORIENTATION=${lcd_orientation}
 export ANDROID_ARCH=${ANDROID_ARCH}

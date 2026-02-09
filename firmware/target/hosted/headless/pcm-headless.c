@@ -25,7 +25,16 @@ static bool pcm_active;
 static bool pcm_running;
 static pthread_t pcm_tid;
 
+enum headless_output_mode
+{
+    HEADLESS_OUTPUT_WAV = 0,
+    HEADLESS_OUTPUT_PCM_PIPE,
+};
+
+static enum headless_output_mode output_mode = HEADLESS_OUTPUT_WAV;
 static int wav_fd = -1;
+static int pipe_fd = -1;
+static bool pipe_fd_owned;
 static uint32_t wav_data_bytes;
 static unsigned long wav_rate;
 static unsigned wav_bytes_per_sample = 2;
@@ -121,25 +130,93 @@ static void wav_close(void)
     wav_fd = -1;
 }
 
-static void wav_open(void)
+static void output_close(void)
 {
-    const char *path = getenv("ROCKBOX_HEADLESS_WAV");
-    if (path == NULL || *path == '\0')
-        path = "output.wav";
+    if (output_mode == HEADLESS_OUTPUT_PCM_PIPE)
+    {
+        if (pipe_fd >= 0 && pipe_fd_owned)
+            close(pipe_fd);
+        pipe_fd = -1;
+        pipe_fd_owned = false;
+    }
+    else
+    {
+        wav_close();
+    }
+}
 
+static bool output_open(void)
+{
+    const char *pipe_path = getenv("ROCKBOX_HEADLESS_PCM_PIPE");
     wav_rate = pcm_sampr;
 #if defined(PCM_NATIVE_BITDEPTH) && PCM_NATIVE_BITDEPTH > 16
     wav_bytes_per_sample = 4;
 #else
     wav_bytes_per_sample = 2;
 #endif
+
+    if (pipe_path && *pipe_path)
+    {
+        output_mode = HEADLESS_OUTPUT_PCM_PIPE;
+        if (!strcmp(pipe_path, "-"))
+        {
+            pipe_fd = STDOUT_FILENO;
+            pipe_fd_owned = false;
+        }
+        else
+        {
+            pipe_fd = open(pipe_path, O_WRONLY);
+            pipe_fd_owned = (pipe_fd >= 0);
+        }
+
+        if (pipe_fd >= 0)
+        {
+            fprintf(stderr, "headlessapp: writing raw PCM to %s (%lu Hz, %u-bit stereo)\n",
+                    pipe_path, wav_rate, wav_bytes_per_sample * 8);
+            return true;
+        }
+
+        fprintf(stderr, "headlessapp: failed to open PCM pipe %s\n", pipe_path);
+        return false;
+    }
+
+    output_mode = HEADLESS_OUTPUT_WAV;
+    const char *path = getenv("ROCKBOX_HEADLESS_WAV");
+    if (path == NULL || *path == '\0')
+        path = "output.wav";
+
     wav_data_bytes = 0;
     wav_fd = open(path, O_CREAT | O_WRONLY | O_TRUNC, 0666);
     if (wav_fd >= 0)
     {
         wav_write_header(0, wav_rate);
         fprintf(stderr, "headlessapp: writing WAV to %s (%lu Hz)\n", path, wav_rate);
+        return true;
     }
+
+    return false;
+}
+
+static bool output_is_open(void)
+{
+    return wav_fd >= 0 || pipe_fd >= 0;
+}
+
+static ssize_t output_write(const void *data, size_t size)
+{
+    if (output_mode == HEADLESS_OUTPUT_PCM_PIPE)
+        return pipe_fd >= 0 ? write(pipe_fd, data, size) : -1;
+
+    if (wav_fd < 0)
+        return -1;
+
+    ssize_t wr = write(wav_fd, data, size);
+    if (wr > 0)
+    {
+        wav_data_bytes += (uint32_t)wr;
+        wav_update_sizes(wav_data_bytes);
+    }
+    return wr;
 }
 
 static void *pcm_writer(void *arg)
@@ -156,8 +233,8 @@ static void *pcm_writer(void *arg)
         if (!pcm_running)
             break;
 
-        if (wav_fd < 0)
-            wav_open();
+        if (!output_is_open() && !output_open())
+            break;
 
         /* Emulate DMA "chunk started" notifications so software-volume
            double buffering can prepare the next block each cycle. */
@@ -168,15 +245,11 @@ static void *pcm_writer(void *arg)
 
         pthread_mutex_unlock(&pcm_mtx);
 
-        if (wav_fd >= 0 && size > 0)
+        if (size > 0)
         {
-            ssize_t wr = write(wav_fd, data, size);
+            ssize_t wr = output_write(data, size);
             if (wr > 0)
-            {
-                wav_data_bytes += (uint32_t)wr;
-                wav_update_sizes(wav_data_bytes);
                 usleep(pcm_chunk_duration_us((size_t)wr));
-            }
         }
 
         pthread_mutex_lock(&pcm_mtx);
@@ -187,11 +260,11 @@ static void *pcm_writer(void *arg)
         if (!pcm_play_dma_complete_callback(PCM_DMAST_OK, &pcm_data, &pcm_data_size))
         {
             pcm_active = false;
-            wav_close();
+            output_close();
         }
     }
 
-    wav_close();
+    output_close();
     pthread_mutex_unlock(&pcm_mtx);
     return NULL;
 }
@@ -210,11 +283,13 @@ void pcm_play_unlock(void)
 void pcm_dma_apply_settings(void)
 {
     pthread_mutex_lock(&pcm_mtx);
-    if (wav_fd >= 0 && wav_rate != pcm_sampr)
+    if (output_mode == HEADLESS_OUTPUT_WAV && wav_fd >= 0 && wav_rate != pcm_sampr)
     {
-        wav_close();
-        wav_open();
+        output_close();
+        output_open();
     }
+    else
+        wav_rate = pcm_sampr;
     pthread_mutex_unlock(&pcm_mtx);
 }
 
@@ -234,7 +309,7 @@ void pcm_play_dma_stop(void)
     pcm_active = false;
     pcm_data = NULL;
     pcm_data_size = 0;
-    wav_close();
+    output_close();
     pthread_mutex_unlock(&pcm_mtx);
 }
 

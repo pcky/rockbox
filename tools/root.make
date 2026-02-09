@@ -449,6 +449,13 @@ fullinstall: simext1
 symlinkinstall: simext1
 	@echo "Installing a full setup with links in your '$(RBPREFIX)' dir"
 	$(SILENT)$(TOOLSDIR)/buildzip.pl $(VERBOSEOPT) --app=$(APPLICATION) -m "$(MODELNAME)" -i "$(TARGET_ID)" $(INSTALL) -z "zip -r0" -r "$(ROOTDIR)" --rbdir="$(RBDIR)" -f 2 $(TARGET) $(BINARY) -l
+
+ifdef HEADLESS_CODEC_INSTALL_DIR
+installcodecs: $(DEPFILE) $(TOOLS) $(CODECS)
+	@echo "Installing codecs into $(HEADLESS_CODEC_INSTALL_DIR)"
+	$(SILENT)mkdir -p "$(HEADLESS_CODEC_INSTALL_DIR)"
+	$(SILENT)cp -f $(CODECS) "$(HEADLESS_CODEC_INSTALL_DIR)/"
+endif
 endif
 
 help:
@@ -486,6 +493,7 @@ help:
 	@echo "install        - installs your build (at \$$PREFIX, defaults to simdisk/ for simulators (no fonts))"
 	@echo "fullinstall    - installs your build (like install, but with fonts)"
 	@echo "symlinkinstall - like fullinstall, but with links instead of copying files. (Good for developing on simulator)"
+	@echo "installcodecs  - installs built codecs into \$$HEADLESS_CODEC_INSTALL_DIR (headlessapp)"
 	@echo "reconf         - rerun configure with the same selection"
 
 ### general compile rules:
