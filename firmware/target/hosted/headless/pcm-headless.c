@@ -4,10 +4,12 @@
 
 #include <fcntl.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "config.h"
@@ -35,6 +37,7 @@ static enum headless_output_mode output_mode = HEADLESS_OUTPUT_WAV;
 static int wav_fd = -1;
 static int pipe_fd = -1;
 static bool pipe_fd_owned;
+static pid_t aplay_pid = -1;
 static uint32_t wav_data_bytes;
 static unsigned long wav_rate;
 static unsigned wav_bytes_per_sample = 2;
@@ -138,6 +141,13 @@ static void output_close(void)
             close(pipe_fd);
         pipe_fd = -1;
         pipe_fd_owned = false;
+
+        if (aplay_pid > 0)
+        {
+            int st;
+            waitpid(aplay_pid, &st, 0);
+            aplay_pid = -1;
+        }
     }
     else
     {
@@ -145,15 +155,57 @@ static void output_close(void)
     }
 }
 
+static bool output_open_aplay(void)
+{
+    int fds[2];
+    char rate[16];
+    const char *fmt = (wav_bytes_per_sample == 4) ? "S32_LE" : "S16_LE";
+
+    if (pipe(fds) != 0)
+        return false;
+
+    aplay_pid = fork();
+    if (aplay_pid < 0)
+    {
+        close(fds[0]);
+        close(fds[1]);
+        aplay_pid = -1;
+        return false;
+    }
+
+    if (aplay_pid == 0)
+    {
+        dup2(fds[0], STDIN_FILENO);
+        close(fds[0]);
+        close(fds[1]);
+        snprintf(rate, sizeof(rate), "%lu", wav_rate);
+        execlp("aplay", "aplay", "-q", "-t", "raw",
+               "-f", fmt, "-c", "2", "-r", rate, "-", (char *)NULL);
+        _exit(127);
+    }
+
+    close(fds[0]);
+    pipe_fd = fds[1];
+    pipe_fd_owned = true;
+    output_mode = HEADLESS_OUTPUT_PCM_PIPE;
+    fprintf(stderr, "headlessapp: writing raw PCM to aplay stdin (%lu Hz, %u-bit stereo)\n",
+            wav_rate, wav_bytes_per_sample * 8);
+    return true;
+}
+
 static bool output_open(void)
 {
     const char *pipe_path = getenv("ROCKBOX_HEADLESS_PCM_PIPE");
+    const char *aplay_auto = getenv("ROCKBOX_HEADLESS_APLAY");
     wav_rate = pcm_sampr;
 #if defined(PCM_NATIVE_BITDEPTH) && PCM_NATIVE_BITDEPTH > 16
     wav_bytes_per_sample = 4;
 #else
     wav_bytes_per_sample = 2;
 #endif
+
+    if (aplay_auto && *aplay_auto && strcmp(aplay_auto, "0") != 0)
+        return output_open_aplay();
 
     if (pipe_path && *pipe_path)
     {
@@ -260,7 +312,10 @@ static void *pcm_writer(void *arg)
         if (!pcm_play_dma_complete_callback(PCM_DMAST_OK, &pcm_data, &pcm_data_size))
         {
             pcm_active = false;
-            output_close();
+            /* Keep raw pipe output open across track boundaries so an
+               external player (aplay) does not see EOF and exit. */
+            if (output_mode == HEADLESS_OUTPUT_WAV)
+                output_close();
         }
     }
 
@@ -309,7 +364,9 @@ void pcm_play_dma_stop(void)
     pcm_active = false;
     pcm_data = NULL;
     pcm_data_size = 0;
-    output_close();
+    /* Keep raw pipe output open across stop/start transitions. */
+    if (output_mode == HEADLESS_OUTPUT_WAV)
+        output_close();
     pthread_mutex_unlock(&pcm_mtx);
 }
 
