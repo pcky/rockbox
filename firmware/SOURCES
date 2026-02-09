@@ -108,6 +108,15 @@ target/hosted/filesystem-unix.c
 #endif /* APPLICATION */
 #endif /* HAVE_SDL */
 
+#if defined(HEADLESSAPP)
+target/hosted/kernel-unix.c
+target/hosted/filesystem-unix.c
+target/hosted/lc-unix.c
+target/hosted/headless/button-headless.c
+target/hosted/headless/lcd-headless.c
+target/hosted/headless/system-headless.c
+#endif
+
 #if defined(APPLICATION) && !defined(CTRU)
 target/hosted/filesystem-app.c
 #endif /* APPLICATION */
@@ -600,6 +609,9 @@ drivers/audio/es9218.c
 #if defined(HAVE_SDL_AUDIO) || defined(SIMULATOR)
 drivers/audio/sdl.c
 target/hosted/sdl/pcm-sdl.c
+#elif defined(HEADLESSAPP)
+drivers/audio/dummy_codec.c
+target/hosted/headless/pcm-headless.c
 #elif defined(SAMSUNG_YPR0) && defined(HAVE_AS3514)
 drivers/audio/as3514.c
 #elif defined(SAMSUNG_YPR1) && defined(HAVE_WM8978)

@@ -490,7 +490,6 @@ static void load_codec(const struct codec_load_info *ev_data)
         if (codec_fn)
             status = codec_load_file(codec_fn, &ci);
     }
-
     /* Types must agree */
     if (status >= 0 && encoder == !!codec_get_enc_callback())
     {

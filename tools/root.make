@@ -66,23 +66,25 @@ include $(TOOLSDIR)/tools.make
 ifeq (,$(findstring checkwps,$(APP_TYPE)))
   ifeq (,$(findstring database,$(APP_TYPE)))
     ifeq (,$(findstring warble,$(APP_TYPE)))
-      include $(FIRMDIR)/firmware.make
-      include $(ROOTDIR)/apps/bitmaps/bitmaps.make
-      ifeq (arch_arm,$(ARCH))
-          # some targets don't use the unwarminder because they have the glibc backtrace
-          ifeq (,$(filter sonynwz,$(APP_TYPE)))
-            include $(ROOTDIR)/lib/unwarminder/unwarminder.make
-          endif
-      endif
-      ifeq (arch_mips,$(ARCH))
-          # mips unwinder is only usable on native ports
-          ifeq (,$(APP_TYPE))
-            include $(ROOTDIR)/lib/mipsunwinder/mipsunwinder.make
-          endif
-      endif
-      ifeq (,$(findstring bootloader,$(APPSDIR)))
-        include $(ROOTDIR)/lib/skin_parser/skin_parser.make
-        include $(ROOTDIR)/lib/tlsf/libtlsf.make
+      ifeq (,$(findstring headless,$(APP_TYPE)))
+        include $(FIRMDIR)/firmware.make
+        include $(ROOTDIR)/apps/bitmaps/bitmaps.make
+        ifeq (arch_arm,$(ARCH))
+            # some targets don't use the unwarminder because they have the glibc backtrace
+            ifeq (,$(filter sonynwz,$(APP_TYPE)))
+              include $(ROOTDIR)/lib/unwarminder/unwarminder.make
+            endif
+        endif
+        ifeq (arch_mips,$(ARCH))
+            # mips unwinder is only usable on native ports
+            ifeq (,$(APP_TYPE))
+              include $(ROOTDIR)/lib/mipsunwinder/mipsunwinder.make
+            endif
+        endif
+        ifeq (,$(findstring bootloader,$(APPSDIR)))
+          include $(ROOTDIR)/lib/skin_parser/skin_parser.make
+          include $(ROOTDIR)/lib/tlsf/libtlsf.make
+        endif
       endif
     endif
   endif
@@ -98,7 +100,9 @@ endif
 
 ifeq (,$(findstring bootloader,$(APPSDIR)))
   ifeq (,$(findstring checkwps,$(APP_TYPE)))
-    include $(ROOTDIR)/lib/fixedpoint/fixedpoint.make
+    ifeq (,$(findstring headless,$(APP_TYPE)))
+      include $(ROOTDIR)/lib/fixedpoint/fixedpoint.make
+    endif
   endif
 endif
 
@@ -125,6 +129,8 @@ else ifneq (,$(findstring warble,$(APP_TYPE)))
   include $(ROOTDIR)/lib/rbcodec/test/warble.make
   include $(ROOTDIR)/lib/tlsf/libtlsf.make
   include $(ROOTDIR)/lib/rbcodec/rbcodec.make
+else ifneq (,$(findstring headless,$(APP_TYPE)))
+  include $(APPSDIR)/headless.make
 else # core
   include $(APPSDIR)/lang/lang.make
   include $(APPSDIR)/apps.make
@@ -137,6 +143,9 @@ else # core
 
   ifneq (,$(findstring sdl,$(APP_TYPE)))
     include $(ROOTDIR)/uisimulator/uisimulator.make
+  endif
+  ifneq (,$(findstring happ,$(APP_TYPE)))
+    include $(ROOTDIR)/firmware/target/hosted/headless/headless.make
   endif
 
   ifneq (,$(findstring ypr0,$(APP_TYPE)))

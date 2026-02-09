@@ -583,6 +583,8 @@ Lyre prototype 1 */
 #include "config/hibyr3proii.h"
 #elif defined(HIBY_R1)
 #include "config/hibyr1.h"
+#elif defined(HEADLESSAPP)
+#include "config/headlessapp.h"
 #else
 #error "unknown hardware platform!"
 #endif

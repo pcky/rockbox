@@ -46,6 +46,7 @@
 #include "serial.h"
 #endif
 #include "audio.h"
+#include "pcmbuf.h"
 #include "settings.h"
 #include "backlight.h"
 #include "status.h"
@@ -69,6 +70,8 @@
 #endif
 #include "lang.h"
 #include "string.h"
+#include <stdlib.h>
+#include <stdio.h>
 #include "splash.h"
 #include "eeprom_settings.h"
 #include "icon.h"
@@ -156,6 +159,82 @@
 /*#define AUTOROCK*/ /* define this to check for "autostart.rock" on boot */
 
 static void init(void);
+
+#ifdef HEADLESSAPP
+static void headless_autoplay_start(void)
+{
+    const char *path = getenv("ROCKBOX_HEADLESS_MP3");
+    if (path == NULL || *path == '\0')
+        path = "sample.mp3";
+
+    if (!file_exists(path))
+    {
+        fprintf(stderr, "headlessapp: sample file not found: %s\n", path);
+        return;
+    }
+
+    char dir[MAX_PATH];
+    char file[MAX_PATH];
+    const char *slash = strrchr(path, '/');
+
+    if (slash)
+    {
+        size_t dlen = slash - path;
+        if (dlen == 0)
+            dlen = 1;
+        if (dlen >= sizeof(dir))
+            dlen = sizeof(dir) - 1;
+
+        memcpy(dir, path, dlen);
+        dir[dlen] = '\0';
+        strmemccpy(file, slash + 1, sizeof(file));
+    }
+    else
+    {
+        strmemccpy(dir, ".", sizeof(dir));
+        strmemccpy(file, path, sizeof(file));
+    }
+
+    global_settings.repeat_mode = REPEAT_OFF;
+    global_settings.replaygain_settings.type = REPLAYGAIN_OFF;
+    global_settings.replaygain_settings.preamp = 0;
+    global_settings.replaygain_settings.noclip = false;
+    replaygain_update();
+    global_status.volume = sound_max(SOUND_VOLUME);
+    sound_set(SOUND_VOLUME, global_status.volume);
+
+    char autoplay_pl[MAX_PATH];
+    int fd;
+    int n = snprintf(autoplay_pl, sizeof(autoplay_pl),
+                     "%s/.headless-autoplay.m3u8", dir);
+    if (n < 0 || n >= (int)sizeof(autoplay_pl))
+    {
+        fprintf(stderr, "headlessapp: autoplay playlist path too long\n");
+        return;
+    }
+
+    fd = open(autoplay_pl, O_CREAT | O_WRONLY | O_TRUNC, 0666);
+    if (fd < 0)
+    {
+        fprintf(stderr, "headlessapp: failed to create %s\n", autoplay_pl);
+        return;
+    }
+
+    fdprintf(fd, "%s\n", path);
+    close(fd);
+
+    if (playlist_create(dir, ".headless-autoplay.m3u8") == -1)
+    {
+        fprintf(stderr, "headlessapp: playlist_create failed for %s\n", autoplay_pl);
+        return;
+    }
+
+    playlist_start(0, 0, 0);
+    audio_resume();
+    fprintf(stderr, "headlessapp: started playback for %s\n", path);
+}
+#endif
+
 /* main(), and various functions called by main() and init() may be
  * be INIT_ATTR. These functions must not be called after the final call
  * to root_menu() at the end of main()
@@ -230,6 +309,28 @@ int main(void)
 #endif /* #ifdef AUTOROCK */
 
     global_status.last_volume_change = 0;
+#ifdef HEADLESSAPP
+    headless_autoplay_start();
+    bool print_stats = false;
+    const char *stats_env = getenv("ROCKBOX_HEADLESS_STATS");
+    if (stats_env && *stats_env && strcmp(stats_env, "0") != 0)
+        print_stats = true;
+
+    while (1)
+    {
+        if (print_stats)
+        {
+            size_t pcm_bufsize = pcmbuf_get_bufsize();
+            size_t pcm_free = pcmbuf_free();
+            size_t pcm_used = pcm_bufsize - pcm_free;
+            fprintf(stderr,
+                    "headlessapp: tick=%ld filebuf=%ld/%zu pcm=%zu/%zu desc=%d/%d\n",
+                    current_tick, audio_filebufused(), audio_get_filebuflen(),
+                    pcm_used, pcm_bufsize, pcmbuf_used_descs(), pcmbuf_descs());
+        }
+        sleep(HZ);
+    }
+#endif
     /* no calls INIT_ATTR functions after this point anymore!
      * see definition of INIT_ATTR in config.h */
     CHART(">root_menu");

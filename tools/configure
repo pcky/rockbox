@@ -1713,8 +1713,8 @@ cat <<EOF
  221) NWZ-E360 series      201) Android (ARM)    230) 760
  222) NWZ-E450 series      202) Android (MIPS)   231) 770
  223) NWZ-E460 series      203) Android (x86)    232) 770C
- 224) NWZ-E470 series      209) Anbernic RG Nano 233) 800
- 225) NWZ-E580 series                            234) 960
+ 224) NWZ-E470 series      204) Headless (No UI) 233) 800
+ 225) NWZ-E580 series      209) Anbernic RG Nano 234) 960
  226) NWZ-A10 series       ==AgpTek==
  227) NW-A20 series        240) Rocker           ==AIGO==
  228) NWZ-A860 series                            245) Eros Q / K (hosted)
@@ -3215,6 +3215,31 @@ fi
     t_model="app"
     ;;
 
+   204|headlessapp)
+    application="yes"
+    target_id=125
+    modelname="headlessapp"
+    target="HEADLESSAPP"
+    sharedir="."
+    bindir="."
+    libdir="."
+    memory=8
+    uname=`uname`
+    simcc "happ"
+    tool="cp "
+    boottool="cp "
+    bmp2rb_mono="$rootdir/tools/bmp2rb -f 0"
+    bmp2rb_native="$rootdir/tools/bmp2rb -f 9"
+    output="rockbox-headless"
+    bootoutput="rockbox-headless"
+    appextra="recorder:gui:radio"
+    plugins="no"
+    # architecture, manufacturer and model for the target-tree build
+    t_cpu="hosted"
+    t_manufacturer="headless"
+    t_model="app"
+    ;;
+
    144|samsungypr0)
     application="yes"
     target_id=78
@@ -4293,7 +4318,7 @@ esac
 if [ "$ARG_TYPE" ]; then
   btype=$ARG_TYPE
 else
-  echo "Build (N)ormal, (A)dvanced, (S)imulator, (B)ootloader, (C)heckWPS, (D)atabase tool, (W)arble codec tool$gdbstub: (Defaults to N)"
+  echo "Build (N)ormal, (A)dvanced, (S)imulator, (B)ootloader, (C)heckWPS, (D)atabase tool, (W)arble codec tool, (H)eadless kernel demo$gdbstub: (Defaults to N)"
   btype=`input`;
 fi
 
@@ -4375,6 +4400,15 @@ fi
       extradefines="$extradefines  -DDEBUG -DWARBLE"
       output='warble.'${modelname};
       echo "Warble build selected"
+      ;;
+    [Hh])
+      uname=`uname`
+      simcc "headless"
+      toolset=''
+      rbdir='.'
+      appsdir='$(ROOTDIR)/tools/headless'
+      output='rockbox-headless'
+      echo "Headless kernel demo build selected"
       ;;
     *)
       if [ "$modelname" = "sansae200r" ]; then
