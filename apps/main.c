@@ -279,6 +279,7 @@ int main(void)
     CHART(">init");
     init();
     CHART("<init");
+#ifndef HEADLESSAPP
     FOR_NB_SCREENS(i)
     {
         screens[i].clear_display();
@@ -286,6 +287,7 @@ int main(void)
     }
     list_init();
     tree_init();
+#endif
 #if defined(HAVE_DEVICEDATA) && !defined(BOOTLOADER) /* SIMULATOR */
     verify_device_data();
 #endif
@@ -346,11 +348,17 @@ int main(void)
 
     while (1)
     {
-        if ((long)(current_tick - next_skip_tick) >= 0)
+        int st = audio_status();
+        if ((st & AUDIO_STATUS_PLAY) && (long)(current_tick - next_skip_tick) >= 0)
         {
             audio_next();
             fprintf(stderr, "headlessapp: skip to next track at tick=%ld\n", current_tick);
-            next_skip_tick += 10 * HZ;
+            next_skip_tick = current_tick + 10 * HZ;
+        }
+        else if (!(st & AUDIO_STATUS_PLAY))
+        {
+            /* Don't queue skip commands after playback has ended/stopped. */
+            next_skip_tick = current_tick + 10 * HZ;
         }
 
         if (print_stats)
@@ -538,7 +546,9 @@ static void init(void)
     FOR_NB_SCREENS(i)
         global_status.font_id[i] = FONT_SYSFIXED;
     font_init();
+#ifndef HEADLESSAPP
     show_logo_boot();
+#endif
     button_init();
     powermgmt_init();
     backlight_init();
@@ -560,18 +570,27 @@ static void init(void)
 #if CONFIG_TUNER
     radio_init();
 #endif
+#ifndef HEADLESSAPP
     /* Keep the order of this 3 (viewportmanager handles statusbars)
      * Must be done before any code uses the multi-screen API */
     gui_syncstatusbar_init(&statusbars);
     gui_sync_skin_init();
     sb_skin_init();
     viewportmanager_init();
+#endif
 
     storage_init();
     pcm_init();
     dsp_init();
     settings_reset();
     settings_load();
+#ifdef HEADLESSAPP
+    global_settings.show_icons = false;
+    global_settings.icon_file[0] = '-';
+    global_settings.icon_file[1] = '\0';
+    global_settings.viewers_icon_file[0] = '-';
+    global_settings.viewers_icon_file[1] = '\0';
+#endif
     settings_apply(true);
     init_battery_tables();
 #ifdef HAVE_DIRCACHE
@@ -587,8 +606,10 @@ static void init(void)
     shortcuts_init();
 
     audio_init();
+#ifndef HEADLESSAPP
     talk_announce_voice_invalid(); /* notify user w/ voice prompt if voice file invalid */
     settings_apply_skins();
+#endif
 
 /* do USB last so prompt (if enabled) can work correctly if USB was inserted with device off,
  * also doesn't hurt that it will display the nice pretty backdrop this way too. */
