@@ -1,0 +1,140 @@
+# Rockbox WebAssembly (Emscripten) Port — Plan
+
+Status: planning
+Target execution model: **pthreads (Web Workers + SharedArrayBuffer)**
+
+## 1. Overview
+
+A WebAssembly port is a new **"hosted" target**, architecturally a sibling of
+the existing SDL simulator (`sdlapp`, target id 200). Rockbox cleanly separates
+portable code (UI, playback engine, DSP, database, codecs) from a thin platform
+layer under `firmware/target/hosted/`. Emscripten provides browser analogues of
+nearly everything that layer needs, so the bulk of the work is configuration and
+glue rather than new subsystems.
+
+The runtime interfaces a hosted target must provide, and how each maps to the
+browser via Emscripten:
+
+| Interface            | SDL simulator source            | Browser via Emscripten                    |
+|----------------------|---------------------------------|-------------------------------------------|
+| Display blit         | `lcd-sdl.c` -> window           | SDL2 -> `<canvas>` (built into emscripten)|
+| Buttons / input      | `button-sdl.c`                  | SDL2 keyboard / touch events              |
+| PCM audio sink       | `pcm-sdl.c` (SDL audio callback)| SDL audio -> Web Audio / AudioWorklet     |
+| Filesystem           | `filesystem-unix.c` + host FS   | MEMFS (in-RAM) + IDBFS (persistent)       |
+| Tick + general timer | `kernel-sdl.c`, `timer-sdl.c`   | emscripten timers / rAF                    |
+| Threads / scheduler  | `thread-sdl.c` (SDL threads)    | pthreads (Web Workers)                     |
+| Dynamic code load    | `load_code-sdl.c` (dlopen)      | emscripten `dlopen` of SIDE_MODULEs       |
+| Power/backlight/RTC  | `*-unix.c`, `rtc.c`             | stubs / `Date` / no-ops                   |
+
+Roughly 80% of the effort is build plumbing and glue. The risk concentrates in
+two areas: the threading model (decided below) and dynamic code loading.
+
+## 2. Decided: threading / execution model
+
+Rockbox's scheduler (`firmware/kernel/thread.c`) is cooperative. Hosted builds
+back it three ways (see `tools/configure`, thread-support block ~L510-540):
+sigaltstack green threads (`firmware/asm/thread-unix.c`, single OS thread using
+`setjmp`/`longjmp` + `sigaltstack`), Win32 fibers, or SDL threads
+(`firmware/target/hosted/sdl/thread-sdl.c`, real threads serialized by a lock).
+
+**Chosen approach: pthreads via `HAVE_SDL_THREADS`.**
+
+- Reuses the existing SDL-threads path; Emscripten maps SDL threads onto Web
+  Workers + `SharedArrayBuffer`. The handful of Rockbox threads (main, playback,
+  codec, PCM, voice, ...) become a handful of Workers.
+- Shortest path to a booting build because the SDL-threads model is already
+  exercised in-tree, and Emscripten's SDL2 + pthreads support is mature.
+- **Cost / constraint:** requires cross-origin isolation (`COOP: same-origin`
+  and `COEP: require-corp` HTTP headers) so the browser enables
+  `SharedArrayBuffer`. Hosting must be planned around this from the start — it
+  will not run from a plain `file://` URL or a header-less static host.
+
+Rejected alternatives (recorded for context):
+- **Asyncify, single-threaded** — no special headers, but large code-size and
+  runtime cost, and the `setjmp`/`longjmp` green-thread context switch does not
+  port directly (would require rewriting context switching).
+- **JSPI** — cleaner than Asyncify but browser support still maturing.
+
+## 3. Open decision: codec & plugin loading
+
+Codecs and plugins are separately compiled binaries loaded at runtime via
+`lc_open()` -> `SDL_LoadObject()` (dlopen) in the simulator (see
+`firmware/target/hosted/sdl/load_code-sdl.c` and `firmware/load_code.c`). A music
+player without codecs is not useful, so this cannot be skipped for a real MVP.
+
+- **Recommended:** Emscripten dynamic linking — build the core as `MAIN_MODULE`
+  and each codec as a `SIDE_MODULE`, implementing `os_lc_open` /
+  `lc_get_header` / `lc_close` on top of emscripten `dlopen`. This preserves
+  Rockbox's architecture and maps 1:1 onto `load_code`.
+- **Fallback for first proof-of-life:** statically link 2-3 codecs (e.g.
+  WAV / FLAC / Vorbis) into the core and stub plugins, deferring dynamic linking.
+
+This is the single riskiest item. Prototype `dlopen` of one SIDE_MODULE codec
+before committing to the full port (see Phase 0).
+
+## 4. Phases
+
+### Phase 0 — Spike (de-risk)
+- Stand up an Emscripten toolchain.
+- Get a trivial SDL2 app (canvas + audio callback + one timer) running in the
+  browser under pthreads, with COOP/COEP headers.
+- Separately prove `dlopen` of one `SIDE_MODULE`.
+- Goal: retire the two hard-decision risks (pthreads hosting + dynamic linking).
+
+### Phase 1 — Build plumbing
+- Add a `webassembly` / `wasm` target to `tools/configure` by cloning the
+  `sdlapp` block (~L3395): `application="yes"`, `t_cpu="hosted"`, new
+  `t_manufacturer="wasm"`, `t_model="app"`.
+- Teach configure to emit `emcc` / `em++` and the emscripten link flags
+  (`-sUSE_SDL=2 -pthread -sPROXY_TO_PTHREAD`, `MAIN_MODULE`, memory settings).
+- Create `firmware/export/config/wasm.h` (capabilities, LCD size,
+  `CONFIG_PLATFORM`, memory).
+- Create `firmware/target/hosted/wasm/` for any glue not covered by reusing
+  `sdl/`.
+- Goal: the core links into a `.wasm` even if it does not yet run.
+
+### Phase 2 — Boot to UI
+- Wire display (SDL -> canvas), input (keyboard/touch keymap), tick/timer.
+- Replace the blocking main loop with `emscripten_set_main_loop` (browsers
+  cannot block the main thread) — with `PROXY_TO_PTHREAD` the core can run on a
+  worker and keep a more conventional loop; confirm during the spike.
+- Filesystem = MEMFS with a preloaded `.rockbox` bundle.
+- Goal: Rockbox menu renders and responds to input.
+
+### Phase 3 — Audio + codecs
+- Hook `pcm-sdl` to Web Audio.
+- Integrate the codec-loading approach chosen from Phase 0.
+- Get one file to play end to end, then broaden codec coverage.
+
+### Phase 4 — Persistence & files
+- IDBFS for settings / database / config so they survive reloads.
+- A way to load user music: File System Access API, drag-and-drop, or upload
+  into MEMFS.
+
+### Phase 5 — Polish
+- Plugins (if pursuing dynamic linking).
+- Performance and size tuning (thread count, code size, lazy codec loading).
+- Packaging / hosting with the required COOP/COEP headers.
+
+## 5. Files to create or touch
+
+- `tools/configure` — new target entry (model the `sdlapp` block at ~L3395).
+- `firmware/export/config/wasm.h` — new target config header.
+- `firmware/target/hosted/wasm/` — `system-*`, `load_code-*`, and glue not
+  covered by reusing `sdl/`.
+- Reuse largely as-is: `filesystem-app`/`filesystem-unix`, `pcm-sdl.c`,
+  `lcd-sdl.c`, `button-sdl.c`, `kernel-sdl.c`, `timer-sdl.c`,
+  `thread-sdl.c`.
+- HTML/JS shell page + a build step producing the `.rockbox` asset bundle.
+
+## 6. Known sharp edges
+
+- **Main loop:** browsers cannot block; the top-level loop must yield. With
+  `PROXY_TO_PTHREAD` the core runs off the main thread, which eases this — verify
+  in the spike.
+- **COOP/COEP headers** are mandatory for the pthreads path; plan hosting around
+  cross-origin isolation early.
+- **`setjmp`/`longjmp` green threads do not port** — a reason the pthreads model
+  was chosen over the sigaltstack path.
+- **Code size:** a full codec + plugin set as separate wasm modules grows large;
+  budget time for size/perf tuning.
