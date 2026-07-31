@@ -319,3 +319,6 @@ __pycache__
 
 # /utils/time-sync/
 /utils/time-sync/time-sync
+
+# Editor config
+/.vscode/
