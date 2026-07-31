@@ -30,6 +30,7 @@
  * asynchronously. The queue depth is what absorbs browser scheduling jitter.
  */
 
+#include <stdio.h>
 #include <string.h>
 #include <emscripten/emscripten.h>
 
@@ -51,6 +52,10 @@ static bool        pcm_active;
 static int         pcm_locked;
 
 static int16_t chunk_buf[PCM_CHUNK_FRAMES * 2];
+
+/* Bounded lifecycle tracing for track-transition debugging. */
+static unsigned long pcm_chunks;
+static int pcm_starts;
 
 EM_JS(int, js_pcm_init, (int rate), {
     if (typeof window === 'undefined') { Module.__pcmq = []; return 0; }
@@ -171,8 +176,11 @@ static void pcm_tick_pump(void)
         if (!pcm_push_one())
         {
             pcm_active = false;
+            printf("[pcm] exhausted after %lu chunks (start #%d)\n",
+                   pcm_chunks, pcm_starts);
             break;
         }
+        pcm_chunks++;
 
     }
 }
@@ -189,6 +197,10 @@ void pcm_play_dma_postinit(void)
 
 void pcm_play_dma_start(const void *addr, size_t size)
 {
+    pcm_starts++;
+    pcm_chunks = 0;
+    printf("[pcm] start #%d: %zu bytes, sampr=%lu\n",
+           pcm_starts, size, (unsigned long)pcm_curr_sampr);
     pcm_ptr = addr;
     pcm_remain = size;
     pcm_active = true;
@@ -199,6 +211,7 @@ void pcm_play_dma_start(const void *addr, size_t size)
 
 void pcm_play_dma_stop(void)
 {
+    printf("[pcm] stop (after %lu chunks)\n", pcm_chunks);
     pcm_active = false;
     pcm_ptr = NULL;
     pcm_remain = 0;

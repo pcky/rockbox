@@ -60,6 +60,7 @@ extern void *wasm_alloc_asyncify_stack(void);
 extern void wasm_free_asyncify_stack(void *stack);
 extern emscripten_fiber_t *wasm_cur_fiber;
 extern double wasm_last_browser_ms;
+extern int wasm_irq_level;
 
 #define INIT_MAIN_THREAD
 
@@ -119,7 +120,11 @@ static inline void store_context(void *addr)
      * at the top of the file. */
     wasm_tick_catchup();
 
-    if (emscripten_get_now() - wasm_last_browser_ms >= WASM_BROWSER_SLICE_MS)
+    /* Same reasoning as the tick: do not hand control to the browser while
+     * Rockbox believes interrupts are masked. Critical sections are short, and
+     * the next switch picks the slice up. */
+    if (wasm_irq_level == 0
+        && emscripten_get_now() - wasm_last_browser_ms >= WASM_BROWSER_SLICE_MS)
         wasm_visit_browser(0);
 }
 

@@ -60,7 +60,12 @@ EM_JS(void, js_lcd_blit, (const uint8_t *buf, int x, int y, int w, int h), {
 
 void lcd_init_device(void)
 {
+    extern void usermedia_init(void);
+
     js_lcd_init(LCD_WIDTH, LCD_HEIGHT);
+
+    /* After the canvas exists, so the import controls can sit beside it. */
+    usermedia_init();
 }
 
 void lcd_update_rect(int x, int y, int width, int height)

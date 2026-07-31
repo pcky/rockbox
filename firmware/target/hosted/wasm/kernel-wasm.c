@@ -20,6 +20,7 @@
  *
  ****************************************************************************/
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <emscripten/fiber.h>
 #include <emscripten/stack.h>
@@ -150,6 +151,25 @@ void wasm_visit_browser(unsigned int ms)
     if (!idle_ready || wasm_cur_fiber == &idle_fiber)
         return;
 
+    /* Watchdog: if the tick has not advanced across many browser trips, the
+     * irq level is stuck and masking is the reason. Bounded output. */
+    {
+        static int visits, warned;
+        static long last_seen_tick;
+
+        if (++visits >= 200)
+        {
+            visits = 0;
+            if (current_tick == last_seen_tick && warned < 5)
+            {
+                warned++;
+                printf("[irq] tick stalled at %ld, wasm_irq_level=%d\n",
+                       current_tick, wasm_irq_level);
+            }
+            last_seen_tick = current_tick;
+        }
+    }
+
     idle_sleep_ms = ms;
     idle_return = wasm_cur_fiber;
     wasm_cur_fiber = &idle_fiber;
@@ -170,16 +190,33 @@ void wasm_visit_browser(unsigned int ms)
 static double tick_epoch_ms;
 static bool tick_running;
 
+/* Interrupt nesting level, manipulated by the inline helpers in
+ * system-wasm.h. Non-zero means Rockbox is inside a section it believes an
+ * interrupt cannot touch. */
+int wasm_irq_level;
+
 void wasm_tick_catchup(void)
 {
+    static bool in_tick;
+
     if (!tick_running)
+        return;
+
+    /* Masked, or already inside a tick task. Ticks are derived from wall-clock
+     * time, so nothing is lost -- the next unmasked call catches up. */
+    if (wasm_irq_level > 0 || in_tick)
         return;
 
     long new_tick = (long)((emscripten_get_now() - tick_epoch_ms)
                            / (1000 / HZ));
 
+    if (new_tick == current_tick)
+        return;
+
+    in_tick = true;
     while (new_tick != current_tick)
         call_tick_tasks();
+    in_tick = false;
 }
 
 void tick_start(unsigned int interval_in_ms)

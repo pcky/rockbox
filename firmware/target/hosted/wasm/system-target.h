@@ -22,11 +22,10 @@
 
 #include <stddef.h>
 
-/* kernel-unix.h only supplies the empty IRQ macros and the
- * wait_for_interrupt()/interrupt() declarations, all of which apply here --
- * there is nothing to mask in a single-threaded wasm build. The definitions
- * come from kernel-wasm.c, not kernel-unix.c. */
-#include "kernel-unix.h"
+/* NOT kernel-unix.h: its IRQ macros are no-ops, which is wrong here because
+ * tick tasks really do run at a point Rockbox expects to be maskable. See the
+ * comment in system-wasm.h. */
+#include "system-wasm.h"
 #include "system-hosted.h"
 
 #define NEED_GENERIC_BYTESWAPS
