@@ -74,12 +74,46 @@ before committing to the full port (see Phase 0).
 
 ## 4. Phases
 
-### Phase 0 — Spike (de-risk)
+### Phase 0 — Spike (de-risk) — **done, see `wasm-spike/`**
 - Stand up an Emscripten toolchain.
 - Get a trivial SDL2 app (canvas + audio callback + one timer) running in the
   browser under pthreads, with COOP/COEP headers.
 - Separately prove `dlopen` of one `SIDE_MODULE`.
 - Goal: retire the two hard-decision risks (pthreads hosting + dynamic linking).
+
+Outcome (emscripten 4.0.11): both risks retired. `dlopen` of a `SIDE_MODULE`
+maps 1:1 onto `lc_open`/`lc_get_header`/`lc_close` with no redesign, including
+calls back from the side module into the core, so §3's recommended dynamic
+linking path holds and the static-codec fallback is not needed. pthreads and
+dynamic linking also work *together* (concurrent load/decode/close from four
+threads). The SDL2+pthreads build links and is left for browser confirmation.
+
+**The main thread must stay responsive, and this constrains the main loop.**
+`dlopen` from a worker needs the main thread to service the load. Blocking it
+(e.g. `main()` sitting in `pthread_join`, or Rockbox's never-returning loop)
+deadlocks — no error, just a permanent hang, which would otherwise surface in
+Phase 3 as a hang at first playback since Rockbox loads codecs from the codec
+thread. Two arrangements satisfy it; only one also gives working video:
+
+- `-sPROXY_TO_PTHREAD` moves `main()` to a worker, freeing the browser main
+  thread. `dlopen` works, but **the browser APIs do not follow**. The canvas
+  stays on the main thread and the renderer's WebGL context is unreachable from
+  the worker; handing the canvas over with `OFFSCREENCANVAS_SUPPORT` fails too,
+  because SDL2 still proxies context creation back to the main thread, which by
+  then cannot get a context from the transferred canvas. Adding
+  `OFFSCREEN_FRAMEBUFFER` does fix video by forwarding GL calls to the main
+  thread — but `SDL_OpenAudioDevice` then fails, since emscripten proxies GL
+  and not SDL audio. Fatal for a music player.
+- **`emscripten_set_main_loop`** keeps `main()` on the browser main thread and
+  yields to the event loop. Verified end to end: SDL video, audio, timers,
+  worker pthreads, *and* `dlopen` from those workers all work together.
+
+So §6's "with `PROXY_TO_PTHREAD` the core can run on a worker and keep a more
+conventional loop" does not hold once video is involved. Phase 2 should plan on
+converting the top-level loop to yield rather than assuming it can block; see
+"Known sharp edges". Note also that emscripten warns `-Wexperimental` for
+`MAIN_MODULE`/`SIDE_MODULE` + pthreads, and side modules must themselves be
+built `-pthread`.
 
 ### Phase 1 — Build plumbing
 - Add a `webassembly` / `wasm` target to `tools/configure` by cloning the
@@ -129,9 +163,12 @@ before committing to the full port (see Phase 0).
 
 ## 6. Known sharp edges
 
-- **Main loop:** browsers cannot block; the top-level loop must yield. With
-  `PROXY_TO_PTHREAD` the core runs off the main thread, which eases this — verify
-  in the spike.
+- **Main loop:** browsers cannot block; the top-level loop must yield. Phase 0
+  settled this: `PROXY_TO_PTHREAD` does *not* provide a way out, because SDL
+  audio (and, without extra flags, video) does not follow `main()` onto a
+  worker. Rockbox's never-returning `main()` must be restructured around
+  `emscripten_set_main_loop`. Treat this as required Phase 2 work, not a
+  contingency.
 - **COOP/COEP headers** are mandatory for the pthreads path; plan hosting around
   cross-origin isolation early.
 - **`setjmp`/`longjmp` green threads do not port** — a reason the pthreads model
