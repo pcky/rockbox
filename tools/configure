@@ -1019,6 +1019,13 @@ emscriptencc () {
     LDOPTS="$LDOPTS -lm -sASYNCIFY -O2 -sALLOW_MEMORY_GROWTH -sEXIT_RUNTIME=0"
     LDOPTS="$LDOPTS -sMAIN_MODULE=2 -sSTACK_SIZE=1MB -sINITIAL_MEMORY=128MB"
 
+    # MAIN_MODULE=2 keeps only what the core itself references, so anything the
+    # codec SIDE_MODULEs import has to be named explicitly or dlopen() fails
+    # with "undefined symbol". Determined by reading the import sections of the
+    # built .codec files: every codec needs abs; labs/llabs a handful; panicf
+    # and get_new_area only opus and vorbis.
+    LDOPTS="$LDOPTS -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_realloc,_calloc,_abs,_labs,_llabs"
+
     GLOBAL_LDOPTS=`echo $GLOBAL_LDOPTS | sed -e s/-Wl,-z,defs// -e s/-Wl,-z,noexecstack//`
 
     # Codecs and plugins are SIDE_MODULEs loaded with dlopen(). They must be

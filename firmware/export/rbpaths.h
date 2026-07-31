@@ -39,9 +39,14 @@
 #endif /* def __PCTOOL__ */
 
 /* NOTE:  target-specific hosted HOME_DIR resides in filesystem-app.c */
+/* WASM belongs here rather than in the generic APPLICATION branch below: the
+ * whole .rockbox tree is preloaded at the root of an in-memory filesystem, so
+ * codecs live at /.rockbox/codecs like a real device, not under a
+ * /usr/local/lib install prefix that does not exist in a browser. */
 #if !defined(APPLICATION) || defined(SAMSUNG_YPR0) || defined(SAMSUNG_YPR1) || \
     defined(DX50) || defined(DX90) || defined(SONY_NWZ_LINUX) || \
-    defined(HIBY_LINUX) || defined(FIIO_M3K_LINUX) || defined(CTRU)
+    defined(HIBY_LINUX) || defined(FIIO_M3K_LINUX) || defined(CTRU) || \
+    defined(WASM)
 
 #define HOME_DIR "/"
 

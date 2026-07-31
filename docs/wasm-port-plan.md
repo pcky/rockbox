@@ -1,6 +1,6 @@
 # Rockbox WebAssembly (Emscripten) Port — Plan
 
-Status: **booting in a browser** (Phases 0-2 done; audio/codecs next)
+Status: **playing audio in a browser** (Phases 0-3 done)
 Target execution model: **Rockbox's own scheduler on Emscripten fibers
 (Asyncify), single-threaded, no SDL, no cross-origin isolation**
 
@@ -179,7 +179,27 @@ which exercises the scheduler, tick and threads with no display.
 - Filesystem = MEMFS with a preloaded `.rockbox` bundle.
 - Goal: Rockbox menu renders and responds to input.
 
-### Phase 3 — Audio + codecs
+### Phase 3 — Audio + codecs — **done**
+A file plays end to end. Codecs load with `dlopen` from Rockbox's own codec
+thread, inside a fiber, exactly as Spike C predicted -- the Asyncify unwind
+suspends the codec fiber, the idle fiber keeps the browser alive, and the
+rewind resumes it. PCM is pumped from a tick task rather than the Web Audio
+callback, since that callback fires while the wasm stack is unwound.
+
+Three things had to be right, none of them obvious:
+- `rbpaths.h` must treat WASM like a device (ypr0/ctru), not like a generic
+  Unix `APPLICATION`, or codecs are looked up under `/usr/local/lib`.
+- The driver must call `pcm_play_dma_status_callback(PCM_DMAST_STARTED)` after
+  every buffer it fetches. Without it `pcm_sw_volume.c` never advances its
+  double buffer and elapsed time stays at 0:00.
+- With `HAVE_SW_VOLUME_CONTROL` the audio driver must call
+  `pcm_set_master_volume()`. Otherwise the scale factor stays at its initial
+  value, every sample is multiplied to silence, and audio flows inaudibly.
+- `MAIN_MODULE=2` needs `-sEXPORTED_FUNCTIONS` covering what codecs import.
+  Reading the built `.codec` import sections gave the exact list: `abs` for all
+  39, `labs`/`llabs` for four.
+
+### Phase 3 (original) — Audio + codecs
 - Hook `pcm-sdl` to Web Audio.
 - Integrate the codec-loading approach chosen from Phase 0.
 - Get one file to play end to end, then broaden codec coverage.

@@ -99,6 +99,10 @@ EM_JS(int, js_pcm_init, (int rate), {
     }
 });
 
+EM_JS(int, js_pcm_running, (), {
+    return Module.__ac ? (Module.__ac.state === 'running' ? 1 : 0) : -1;
+});
+
 EM_JS(int, js_pcm_queue_depth, (), {
     return Module.__pcmq ? Module.__pcmq.length : 0;
 });
@@ -134,6 +138,11 @@ static bool pcm_push_one(void)
 
         pcm_ptr = addr;
         pcm_remain = size;
+
+        /* Tell the core the new buffer is now playing. Without this the
+         * software-volume layer never advances its double buffer and elapsed
+         * time never moves -- pcm-sdl.c does the same after every fetch. */
+        pcm_play_dma_status_callback(PCM_DMAST_STARTED);
     }
 
     size_t want = sizeof(chunk_buf);
@@ -164,6 +173,7 @@ static void pcm_tick_pump(void)
             pcm_active = false;
             break;
         }
+
     }
 }
 
