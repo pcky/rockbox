@@ -5,6 +5,11 @@
 #   ./build.sh dlopen   build + run the dlopen spike under node
 #   ./build.sh threads  build + run the pthreads+dlopen spike under node
 #   ./build.sh sdl      build the SDL/pthreads spike (browser only)
+#
+# Phase 0b -- the fiber/Asyncify route (see the approved plan):
+#   ./build.sh fibers   build + run spike A (fiber context-switch contract)
+#   ./build.sh canvas   build spike B (fibers + canvas + audio; browser only)
+#   ./build.sh fdlopen  build + run spike C (dlopen under ASYNCIFY)
 set -e
 
 SPIKE_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -92,6 +97,85 @@ build_threads() {
     echo "built: $OUT/spike-threads-mainloop.js"
 }
 
+build_fibers() {
+    echo "=== building spike A: fiber context-switch contract ==="
+    local src="$SPIKE_DIR/spike-fibers"
+
+    # Fibers are implemented on Asyncify only. -sJSPI would link with no error
+    # and then break at runtime -- the Fibers machinery is ASYNCIFY==1 only.
+    # -O2 is not optional: unoptimized Asyncify builds are enormous.
+    #
+    # The assertions build is the one that matters here: it is what catches
+    # "exportCallStack is empty" if swapping out of a freshly-entered fiber is
+    # not supported the way we need.
+    emcc "$src/main.c" \
+        -sASYNCIFY \
+        -sASSERTIONS=2 \
+        -O2 \
+        -o "$OUT/spike-fibers-assert.js"
+
+    emcc "$src/main.c" \
+        -sASYNCIFY \
+        -O2 \
+        -o "$OUT/spike-fibers.js"
+
+    ls -lh "$OUT"/spike-fibers*.wasm | awk '{print "  " $9 "  " $5}'
+}
+
+build_fiber_dlopen() {
+    echo "=== building spike C: dlopen under ASYNCIFY ==="
+    local src="$SPIKE_DIR/spike-fiber-dlopen"
+    local shared="$SPIKE_DIR/spike-dlopen"
+
+    # The side module must be built -sASYNCIFY too: a codec calling back into
+    # the core puts codec frames on the stack that an unwind has to cross.
+    # (Same shape as the earlier "side module must also be -pthread" finding.)
+    # asyncify-relocatable is added automatically for MAIN_MODULE/SIDE_MODULE.
+    emcc "$shared/codec_sine.c" \
+        -I"$shared" \
+        -sSIDE_MODULE=1 \
+        -sASYNCIFY \
+        -O2 \
+        -o "$OUT/sine-asyncify.wasm"
+
+    # MAIN_MODULE=2 is the size lever the Phase 0 README recommends over =1, and
+    # this is its cost: it keeps only symbols the MAIN module itself references,
+    # so anything a side module imports must be exported explicitly. The codec
+    # calls sin() and host_add(); neither is reachable from main, so without
+    # these the side module fails to link at dlopen time with
+    # "undefined symbol 'sin'". A real port must enumerate the libc/libm
+    # surface Rockbox codecs use (or fall back to MAIN_MODULE=1).
+    emcc "$src/main.c" \
+        -I"$shared" \
+        -sMAIN_MODULE=2 \
+        -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_host_add,_sin \
+        -sASYNCIFY \
+        -sASSERTIONS=2 \
+        -O2 \
+        --embed-file "$OUT/sine-asyncify.wasm"@/codecs/sine.wasm \
+        -o "$OUT/spike-fiber-dlopen.js"
+
+    ls -lh "$OUT/sine-asyncify.wasm" "$OUT/spike-fiber-dlopen.wasm" \
+        | awk '{print "  " $9 "  " $5}'
+}
+
+build_canvas() {
+    echo "=== building spike B: fibers + canvas + audio ==="
+    local src="$SPIKE_DIR/spike-fiber-canvas"
+
+    # Note what is ABSENT: no -sUSE_SDL, no -pthread, no PROXY_TO_PTHREAD, no
+    # set_main_loop. If this runs, none of that is needed -- and neither are
+    # the COOP/COEP headers, since Asyncify uses no SharedArrayBuffer.
+    emcc "$src/main.c" \
+        -sASYNCIFY \
+        -sALLOW_MEMORY_GROWTH \
+        -sEXIT_RUNTIME=0 \
+        -O2 \
+        -o "$OUT/spike-fiber-canvas.html"
+
+    ls -lh "$OUT/spike-fiber-canvas.wasm" | awk '{print "  " $9 "  " $5}'
+}
+
 build_sdl() {
     local src="$SPIKE_DIR/spike-sdl"
     local common=(-sUSE_SDL=2 -pthread -sPTHREAD_POOL_SIZE=8
@@ -144,6 +228,24 @@ case "${1:-all}" in
         echo
         echo "=== running under node ==="
         node "$OUT/spike-dlopen.js"
+        ;;
+    fibers)
+        build_fibers
+        echo
+        echo "=== running under node (ASSERTIONS=2) ==="
+        node "$OUT/spike-fibers-assert.js"
+        echo
+        echo "=== running under node (no assertions, for timings) ==="
+        node "$OUT/spike-fibers.js"
+        ;;
+    canvas)
+        build_canvas
+        ;;
+    fdlopen)
+        build_fiber_dlopen
+        echo
+        echo "=== running under node ==="
+        node "$OUT/spike-fiber-dlopen.js"
         ;;
     threads)
         build_threads

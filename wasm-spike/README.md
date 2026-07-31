@@ -1,3 +1,15 @@
+# WebAssembly port spikes
+
+Two rounds live here:
+
+- **Phase 0** — evaluated the pthreads/Web Workers route. Dynamic linking works;
+  the execution model does not survive contact with SDL. Details below.
+- **Phase 0b** — evaluated running Rockbox's *own* scheduler on Emscripten fibers,
+  with no SDL at all. **All three spikes pass**, and this is now the chosen
+  approach. See [Phase 0b](#phase-0b--fibers-asyncify-no-sdl) at the end.
+
+---
+
 # Phase 0 spike — de-risking the WebAssembly port
 
 Scratch code for Phase 0 of `docs/wasm-port-plan.md`. Its only job is to retire
@@ -196,3 +208,144 @@ checking early if the eventual hosting sits behind one.
 symbol. `MAIN_MODULE=2` plus an explicit `EXPORTED_FUNCTIONS` list is the lever
 for plan §6's code-size concern — worth applying in Phase 1 rather than
 retrofitting later.
+
+---
+
+# Phase 0b — fibers (Asyncify), no SDL
+
+The Phase 0 result above is awkward: dynamic linking wants a responsive main
+thread, SDL wants `main()` on the browser thread, and satisfying both costs a
+rewrite of `apps/main.c` plus permanent COOP/COEP hosting. Two observations
+prompted a second look:
+
+1. The pthreads route buys **no parallelism** — `thread-sdl.c:57` serialises
+   every Rockbox thread behind one global mutex anyway.
+2. Rockbox already ships a fiber backend: `firmware/asm/thread-win32.c` is 76
+   lines, and `emscripten/fiber.h` maps onto it nearly symbol-for-symbol
+   (`ConvertThreadToFiber` → `emscripten_fiber_init_from_current_context`,
+   `CreateFiber` → `emscripten_fiber_init`, `SwitchToFiber` →
+   `emscripten_fiber_swap`).
+
+Asyncify needs no `SharedArrayBuffer`, so no Workers and no cross-origin
+isolation. And dropping SDL removes the entire class of Phase 0 failures.
+
+## Results — all three PASS
+
+Emscripten 4.0.11, node v24.14.0, Chromium-based browser.
+
+### Spike A — the context-switch contract (`spike-fibers/`) — **PASS**
+
+A standalone copy of the intended `firmware/asm/thread-wasm.c`: same
+`struct regs` shape, same `store_context`/`load_context` split, same lazy fiber
+creation, same one-way exit path where `running = NULL` skips `store_context`
+(`thread.c:1023,1312`). 8 fibers, 100k switches at call depths 4/20/60,
+verifying a per-fiber stack pattern survives every suspend/resume, then exiting
+four fibers and reusing their pool slots.
+
+| Metric | Result | Red flag was |
+|---|---|---|
+| switch cost, depth 4 | 0.51 µs | — |
+| switch cost, depth 20 | 0.58 µs | > 50 µs |
+| switch cost, depth 60 | 1.10 µs | > 50 µs |
+| asyncify high-water, depth 60 | 1.8 KB of 16 KB | > 64 KB |
+| stack-pattern mismatches | 0 of 300k switches | any |
+| pool slots after exit | all released and reused | — |
+
+The risk this was hunting — `emscripten_fiber_swap` asserting
+`exportCallStack is empty` when swapping out of a freshly-entered fiber — **did
+not materialise** even at `-sASSERTIONS=2`. No `--js-library` shim is needed.
+
+Note asyncify usage is only observable while a fiber is *suspended*: the unwind
+advances `stack_ptr`, the rewind consumes it and resets to base. A fiber
+measuring itself always reads zero. ~29 bytes per stack frame, so 16 KiB leaves
+room for call depths in the hundreds.
+
+### Spike B — blocking `main()` with live video/audio/input (`spike-fiber-canvas/`) — **PASS**
+
+The decision point. Non-SDL surface (framebuffer + `putImageData`, a pull ring
+buffer feeding audio, DOM events latched into a bitmask), with **no `-sUSE_SDL`,
+no `-pthread`, no `PROXY_TO_PTHREAD`, no `emscripten_set_main_loop`**, and
+served with the COOP/COEP headers **stripped** (`./serve.py 8082 --no-coop`).
+`main()` is a conventional `for(;;)` loop that never returns — the shape of
+`apps/main.c:170`.
+
+Sustained over 19 s with the always-runnable "codec" fiber enabled:
+
+| Metric | Result |
+|---|---|
+| fps | 65–113 |
+| tick | 97.5–102.6 Hz against a 100 Hz target |
+| audio | 21 callbacks/s, **0 underruns**, ring stayed 3–4 deep |
+| worst browser stall | ~12 ms steady (22 ms once, at startup) |
+| `emscripten_is_main_browser_thread()` | 1 |
+| cross-origin isolation | none |
+
+This retires both Phase 0 costs at once: `apps/main.c` needs no restructuring,
+and the port can be hosted on any plain static file server.
+
+**The mechanism that makes it work.** Rockbox only reaches `core_sleep()` when
+nothing is runnable (`thread.c:1044-1051`), but during playback the codec thread
+always is — so yielding cannot live only in the idle path. `store_context()`
+runs on *every* switch and is exactly where a native target's tick ISR would
+fire, so it is where the tick advances and where the browser gets a slice if one
+is overdue.
+
+**The limit, measured.** Browser stall is bounded by how often Rockbox code
+yields, *not* by `WASM_BROWSER_SLICE_MS` — the slice check cannot run while a
+thread is mid-computation. With the busy fiber burning 5 ms between yields,
+stalls sit at ~12 ms; press `j` to switch it to a pathological 50 ms and stalls
+track it almost exactly, dropping fps to ~17. Real codecs yield per frame or
+buffer, but any Rockbox path that runs >16 ms without yielding will be visible
+jank. Worth measuring again in Phase 3 against real playback.
+
+### Spike C — `dlopen` under Asyncify (`spike-fiber-dlopen/`) — **PASS**
+
+Phase 0 proved `dlopen` works; it did not prove it works *with* Asyncify, where
+synchronous `dlopen` is itself an implicit sleep on the single global
+`Asyncify.currData` (`libdylink.js:1249-1256`) that fiber swapping also owns.
+Emscripten's `test_asyncify_main_module` links `MAIN_MODULE` with Asyncify but
+never calls `dlopen`, so the combination was genuinely unproven upstream.
+
+| Variant | What it models | Result |
+|---|---|---|
+| 1 — root context | control | PASS |
+| 2 — synchronous `dlopen` inside a fiber | **what `apps/codec_thread.c` does** | PASS |
+| 3 — async `emscripten_dlopen`, fiber parked | fallback design | PASS |
+
+Variant 2 is the one that matters, and it passed 5/5 load→decode→close cycles
+while a concurrent peer fiber verified its own stack pattern across every
+dlopen unwind (0 mismatches). So `load_code-wasm.c` can be a near-copy of
+`firmware/target/hosted/lc-unix.c:28-57`; no async park, no redesign.
+
+Two findings to carry forward:
+
+- **`MAIN_MODULE=2` has a real cost.** It keeps only symbols the main module
+  itself references, so anything a side module imports must be exported
+  explicitly. The trivial codec calls `sin()`, which is not reachable from
+  `main`, and the build failed at dlopen time with `undefined symbol 'sin'`
+  until `-sEXPORTED_FUNCTIONS` listed it. A real port must enumerate the
+  libc/libm surface Rockbox codecs use, or accept `MAIN_MODULE=1`'s bloat.
+- **The async completion callback did *not* land on the idle fiber's stack.**
+  Because every fiber swap unwinds fully out to JS, pending callbacks get
+  serviced at any swap point, not only when idling — which is good for
+  responsiveness, but means the "idle fiber protects small thread stacks" claim
+  is unverified. Re-check in Phase 3 with `-sSTACK_OVERFLOW_CHECK=2`.
+
+## Size
+
+| Artifact | Size | Comparison |
+|---|---|---|
+| `spike-fibers.wasm` | 31 KB | engine only |
+| `spike-fiber-canvas.wasm` | 38 KB | vs **683 KB** for the SDL equivalent |
+| `spike-fiber-dlopen.wasm` | 56 KB | `MAIN_MODULE=2` + Asyncify |
+| `sine-asyncify.wasm` (SIDE_MODULE) | 1.1 KB | vs 563 B without Asyncify |
+
+The ~18× reduction against the SDL build is a fair share of Asyncify's expected
+~50% instrumentation tax already paid for. Real numbers need a real Rockbox
+build; measure again in Phase 1.
+
+## Do not use `-sJSPI`
+
+It compiles fiber code with no error or warning and breaks at runtime: the
+`Fibers` machinery in `libasync.js` is `ASYNCIFY == 1` only, and `-sJSPI` is
+`ASYNCIFY=2`. Silent-failure trap.

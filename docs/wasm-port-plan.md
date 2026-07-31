@@ -37,23 +37,52 @@ sigaltstack green threads (`firmware/asm/thread-unix.c`, single OS thread using
 `setjmp`/`longjmp` + `sigaltstack`), Win32 fibers, or SDL threads
 (`firmware/target/hosted/sdl/thread-sdl.c`, real threads serialized by a lock).
 
-**Chosen approach: pthreads via `HAVE_SDL_THREADS`.**
+**Chosen approach: Rockbox's own scheduler on Emscripten fibers (Asyncify),
+single-threaded, with no SDL.** Verified end to end in Phase 0b — see
+`wasm-spike/README.md`.
 
-- Reuses the existing SDL-threads path; Emscripten maps SDL threads onto Web
-  Workers + `SharedArrayBuffer`. The handful of Rockbox threads (main, playback,
-  codec, PCM, voice, ...) become a handful of Workers.
-- Shortest path to a booting build because the SDL-threads model is already
-  exercised in-tree, and Emscripten's SDL2 + pthreads support is mature.
-- **Cost / constraint:** requires cross-origin isolation (`COOP: same-origin`
-  and `COEP: require-corp` HTTP headers) so the browser enables
-  `SharedArrayBuffer`. Hosting must be planned around this from the start — it
-  will not run from a plain `file://` URL or a header-less static host.
+- `firmware/kernel/thread.c` compiles unchanged, so the real scheduler runs:
+  priority scheduling, priority inheritance, timeouts and stack reporting, all
+  of which `HAVE_SDL_THREADS` discards.
+- The backend is a new `firmware/asm/thread-wasm.c`, modelled on the 76-line
+  `firmware/asm/thread-win32.c`. `emscripten/fiber.h` maps onto it nearly
+  symbol-for-symbol: `ConvertThreadToFiber` →
+  `emscripten_fiber_init_from_current_context`, `CreateFiber` →
+  `emscripten_fiber_init`, `SwitchToFiber` → `emscripten_fiber_swap`.
+- Asyncify uses no `SharedArrayBuffer`, so **no Workers and no cross-origin
+  isolation** — the port can be hosted on any plain static file server.
+- `apps/main.c` needs no restructuring: its never-returning loop works, because
+  Asyncify unwinds to JS from the yield point and rewinds later.
+- Measured: 0.6 µs per context switch at call depth 20, 1.8 KB of asyncify stack
+  per thread, and a 38 KB canvas+audio spike against 683 KB for the SDL
+  equivalent.
+
+Two obligations this creates, both implemented in the backend:
+
+1. **Yielding is not just the idle path.** Rockbox reaches `core_sleep()` only
+   when nothing is runnable (`thread.c:1044-1051`), but the codec thread is
+   always runnable during playback, so a naive port freezes the tab.
+   `store_context()` runs on every switch — exactly where a native target's tick
+   ISR would fire — so that is where the tick advances and the browser gets a
+   slice. Note the resulting stall is bounded by how often Rockbox code yields,
+   not by the slice interval.
+2. **Two stacks per thread.** A C stack plus an asyncify stack. The asyncify
+   stacks come from a separate static pool; carving them out of the Rockbox
+   buffer would break the `DEADBEEF` canary (`thread.c:1029`) or corrupt
+   `stack_usage()` (`thread-common.c:239-254`).
 
 Rejected alternatives (recorded for context):
-- **Asyncify, single-threaded** — no special headers, but large code-size and
-  runtime cost, and the `setjmp`/`longjmp` green-thread context switch does not
-  port directly (would require rewriting context switching).
-- **JSPI** — cleaner than Asyncify but browser support still maturing.
+- **pthreads via `HAVE_SDL_THREADS`** — the original choice. Buys no
+  parallelism (`thread-sdl.c:57` serialises every thread behind one mutex) and
+  costs COOP/COEP hosting plus a `main()` rewrite. See §6 for why SDL and
+  `PROXY_TO_PTHREAD` cannot both be satisfied.
+- **JSPI** — do not use. `-sJSPI` compiles fiber code with no error and breaks
+  at runtime; the `Fibers` machinery is `ASYNCIFY == 1` only.
+- **Full `PLATFORM_NATIVE`** — tempting, but `load_code.h:30-44` shows native
+  executes codecs directly out of a RAM buffer, which WebAssembly cannot do, and
+  it would force reimplementing FAT/block storage that hosted gets free from
+  libc. It does not help with threading either: native context-switches in
+  assembly, which wasm has no equivalent for.
 
 ## 3. Open decision: codec & plugin loading
 

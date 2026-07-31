@@ -10,14 +10,23 @@ cross-origin isolation. That means these two headers on every response:
 This is the hosting constraint called out in docs/wasm-port-plan.md -- a plain
 static host or file:// URL will not work.
 
-    ./serve.py [port]      default 8080, serves ./out
+    ./serve.py [port]              default 8080, serves ./out
+    ./serve.py [port] --no-coop    omit the isolation headers
+
+The Asyncify/fiber spikes need NO SharedArrayBuffer and therefore no isolation.
+Serve those with --no-coop: if they still run, that proves the port can be
+hosted on any plain static file server, which is the main practical win over
+the pthreads route.
 """
 import http.server
 import os
 import socketserver
 import sys
 
-PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
+args = [a for a in sys.argv[1:] if not a.startswith("-")]
+ISOLATE = "--no-coop" not in sys.argv
+
+PORT = int(args[0]) if args else 8080
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
 
 
@@ -26,9 +35,10 @@ class CrossOriginIsolatedHandler(http.server.SimpleHTTPRequestHandler):
         super().__init__(*args, directory=ROOT, **kwargs)
 
     def end_headers(self):
-        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
-        self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
-        self.send_header("Cross-Origin-Resource-Policy", "cross-origin")
+        if ISOLATE:
+            self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+            self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+            self.send_header("Cross-Origin-Resource-Policy", "cross-origin")
         # spikes are rebuilt constantly; never let the browser cache them
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
@@ -44,8 +54,9 @@ if __name__ == "__main__":
         sys.exit(f"no build output at {ROOT} -- run ./build.sh first")
 
     with ReusableTCPServer(("0.0.0.0", PORT), CrossOriginIsolatedHandler) as httpd:
-        print(f"serving {ROOT} on http://0.0.0.0:{PORT} (COOP/COEP enabled)")
-        print(f"  SDL spike: http://localhost:{PORT}/spike-sdl.html")
+        print(f"serving {ROOT} on http://0.0.0.0:{PORT} "
+              f"(COOP/COEP {'enabled' if ISOLATE else 'DISABLED'})")
+        print(f"  fiber spike: http://localhost:{PORT}/spike-fiber-canvas.html")
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:
