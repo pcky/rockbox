@@ -201,3 +201,65 @@ void wait_for_interrupt(void)
 void interrupt(void)
 {
 }
+
+/* ------------------------------------------------------------------------
+ * General-purpose timer API
+ *
+ * Driven off the same tick catch-up rather than a separate timer source: with
+ * no preemption there is nothing to be gained from finer granularity than the
+ * point where threads actually switch.
+ * ------------------------------------------------------------------------ */
+static void (*timer_callback)(void);
+static long timer_period_ticks;
+static long timer_next_tick;
+
+static void timer_poll(void)
+{
+    if (timer_callback && timer_period_ticks > 0
+        && TIME_AFTER(current_tick, timer_next_tick))
+    {
+        timer_next_tick = current_tick + timer_period_ticks;
+        timer_callback();
+    }
+}
+
+bool timer_register(int reg_prio, void (*unregister_callback)(void),
+                    long cycles, void (*timer_callback_fn)(void)
+                    IF_COP(, int core))
+{
+    (void)reg_prio; (void)unregister_callback;
+    IF_COP((void)core;)
+
+    if (!timer_callback_fn || cycles <= 0)
+        return false;
+
+    /* cycles are in TIMER_FREQ units; convert to whole ticks, minimum one. */
+    timer_period_ticks = cycles / (TIMER_FREQ / HZ);
+    if (timer_period_ticks < 1)
+        timer_period_ticks = 1;
+
+    timer_callback = timer_callback_fn;
+    timer_next_tick = current_tick + timer_period_ticks;
+
+    tick_add_task(timer_poll);
+    return true;
+}
+
+bool timer_set_period(long cycles)
+{
+    if (cycles <= 0)
+        return false;
+
+    timer_period_ticks = cycles / (TIMER_FREQ / HZ);
+    if (timer_period_ticks < 1)
+        timer_period_ticks = 1;
+
+    return true;
+}
+
+void timer_unregister(void)
+{
+    tick_remove_task(timer_poll);
+    timer_callback = NULL;
+    timer_period_ticks = 0;
+}

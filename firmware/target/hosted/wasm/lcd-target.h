@@ -1,11 +1,7 @@
-/* The canvas framebuffer that drivers/lcd-memframe.c blits from. */
+/* lcd-wasm.c blits Rockbox's own framebuffer straight to a canvas, so there is
+ * no second "device" framebuffer here: drivers/lcd-memframe.c is not compiled
+ * and LCD_FRAMEBUF_ADDR is not needed. */
 #ifndef _LCD_TARGET_H_
 #define _LCD_TARGET_H_
-
-#include "lcd.h"
-
-extern fb_data *wasm_framebuffer;
-
-#define LCD_FRAMEBUF_ADDR(col, row) (wasm_framebuffer + (row) * LCD_WIDTH + (col))
 
 #endif /* _LCD_TARGET_H_ */

@@ -57,6 +57,11 @@
 /* define this if you have a real-time clock */
 #define CONFIG_RTC RTC_HOSTED
 
+/* Virtual timer base. There is no hardware counter; kernel-wasm.c converts
+ * requested cycles into whole Rockbox ticks, so this only sets the unit
+ * callers compute in. */
+#define TIMER_FREQ 1000000
+
 /* The number of bytes reserved for loadable codecs */
 #define CODEC_SIZE 0x100000
 
@@ -72,6 +77,11 @@
 #define HAVE_HOTKEY
 
 #define BOOTDIR "/.rockbox"
+
+/* No battery to measure: report a percentage directly rather than pretending
+ * to read a voltage curve. */
+#define CONFIG_BATTERY_MEASURE PERCENTAGE_MEASURE
+#define HAVE_SW_POWEROFF
 
 /* No special storage: files come from libc, i.e. MEMFS/IDBFS */
 #define CONFIG_STORAGE STORAGE_HOSTFS

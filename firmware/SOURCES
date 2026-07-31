@@ -111,6 +111,12 @@ target/hosted/filesystem-app.c
  * emscripten's MEMFS/IDBFS present a POSIX API. kernel-wasm.c replaces
  * kernel-unix.c, whose POSIX timer/signal tick has no wasm equivalent. */
 target/hosted/wasm/kernel-wasm.c
+target/hosted/wasm/system-wasm.c
+target/hosted/wasm/lcd-wasm.c
+target/hosted/wasm/button-wasm.c
+target/hosted/wasm/pcm-wasm.c
+target/hosted/wasm/powermgmt-wasm.c
+target/hosted/wasm/backlight-wasm.c
 target/hosted/wasm/rtc-wasm.c
 target/hosted/filesystem-unix.c
 target/hosted/lc-unix.c

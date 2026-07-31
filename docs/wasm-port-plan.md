@@ -1,7 +1,8 @@
 # Rockbox WebAssembly (Emscripten) Port — Plan
 
-Status: planning
-Target execution model: **pthreads (Web Workers + SharedArrayBuffer)**
+Status: **booting in a browser** (Phases 0-2 done; audio/codecs next)
+Target execution model: **Rockbox's own scheduler on Emscripten fibers
+(Asyncify), single-threaded, no SDL, no cross-origin isolation**
 
 ## 1. Overview
 
@@ -144,7 +145,21 @@ converting the top-level loop to yield rather than assuming it can block; see
 `MAIN_MODULE`/`SIDE_MODULE` + pthreads, and side modules must themselves be
 built `-pthread`.
 
-### Phase 1 — Build plumbing
+### Phase 1 — Build plumbing — **done**
+Target 205 (`wasm`) configures and builds. `emscriptencc()` in `tools/configure`
+deliberately never calls `simcc()`, which is what avoids selecting the wrong
+thread backend. The core links to `rockbox.wasm` (~4.2 MB) and all 39 codecs
+build as SIDE_MODULEs.
+
+### Phase 2 — Boot to UI — **done**
+Rockbox boots in a browser and responds to the keyboard, with `apps/main.c`
+untouched: the never-returning main loop works because Asyncify unwinds to the
+event loop from the scheduler's yield point. `make zip && make rbroot` stages
+the `.rockbox` tree, which the link bakes into MEMFS as `rockbox.data`.
+Verified headless too -- `node rockbox.js` runs indefinitely without crashing,
+which exercises the scheduler, tick and threads with no display.
+
+### Phase 1 (original) — Build plumbing
 - Add a `webassembly` / `wasm` target to `tools/configure` by cloning the
   `sdlapp` block (~L3395): `application="yes"`, `t_cpu="hosted"`, new
   `t_manufacturer="wasm"`, `t_model="app"`.

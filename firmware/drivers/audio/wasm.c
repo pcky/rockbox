@@ -90,3 +90,9 @@ unsigned int pcm_sampr_to_hw_sampr(unsigned int samplerate,
                                    unsigned int type)
     { return samplerate; (void)type; }
 #endif /* CONFIG_SAMPR_TYPES */
+
+/* ctru does not need this (its audio service is torn down elsewhere); the
+ * hosted shutdown path calls it, and Web Audio needs nothing released. */
+void audiohw_close(void)
+{
+}
