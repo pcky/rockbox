@@ -170,6 +170,7 @@ int main(void) INIT_ATTR MAIN_NORETURN_ATTR;
 int main(void)
 {
 #endif
+    printf("Init\n");
     CHART(">init");
     init();
     CHART("<init");
@@ -263,19 +264,31 @@ int main(void)
     /* Main monitoring loop - keeps the kernel running */
     long last_tick = current_tick;
     unsigned long iteration = 0;
+    printf("Tick: %ld ", current_tick);
 
     while(1)
     {
-        sleep(HZ * 5);  /* Sleep for 5 seconds */
+        sleep(HZ/5);  /* Sleep for 5 seconds */
         iteration++;
+
+        //CHART("ticking");
+
 
         long ticks_elapsed = current_tick - last_tick;
         last_tick = current_tick;
 
-        printf("[%lu] Tick: %ld (delta: %ld, expected: %d)\n",
+        // printf("[%lu] Tick: %ld (delta: %ld, expected: %d)\n",
+        //       iteration, current_tick, ticks_elapsed, HZ * 5);
+
+        unsigned char lcd_string[48];
+        int font_h, ver_w;
+        snprintf(lcd_string, sizeof(lcd_string), "[%lu] Tick: %ld (delta: %ld, expected: %d)\n",
                iteration, current_tick, ticks_elapsed, HZ * 5);
 
-        /* Log every 10 iterations (50 seconds) */
+        lcd_putsxy(0, 0, lcd_string);
+        lcd_update();
+
+        /* Log every 10 iterations (50 seconds) 
         if (iteration % 10 == 0)
         {
             printf("--- Kernel Status Report ---\n");
@@ -284,7 +297,7 @@ int main(void)
             printf("  Iterations: %lu\n", iteration);
             printf("  Tick frequency: %d HZ\n", HZ);
             printf("----------------------------\n\n");
-        }
+        } */
     }
 #endif
 }
@@ -293,14 +306,16 @@ int main(void)
 int show_logo_boot( void ) INIT_ATTR;
 int show_logo_boot( void )
 {
-#ifdef MINIMAL_KERNEL_BUILD
+#ifdef BLOB // MINIMAL_KERNEL_BUILD
     /* Minimal headless build - no logo to show */
     printf("Rockbox Minimal Kernel Build - Version %s\n", rbversion);
     return 0;
 #else
+    printf("Inside show logo boot\n");
     unsigned char version[32];
     int font_h, ver_w;
     snprintf(version, sizeof(version), "Ver. %s", rbversion);
+    printf(version, sizeof(version), "Ver. %s", rbversion);
     ver_w = font_getstringsize(version, NULL, &font_h, FONT_SYSFIXED);
     lcd_clear_display();
     lcd_setfont(FONT_SYSFIXED);
@@ -447,6 +462,7 @@ static void init_tagcache(void)
 
 static void init(void)
 {
+    printf("System init\n");
     system_init();
     core_allocator_init();
     kernel_init();
@@ -455,7 +471,7 @@ static void init(void)
 #endif
     enable_irq();
 
-#ifndef MINIMAL_KERNEL_BUILD
+#ifndef BLOB // MINIMAL_KERNEL_BUILD
     /* UI initialization - only in full build mode */
     lcd_init();
 #ifdef HAVE_REMOTE_LCD
@@ -464,6 +480,7 @@ static void init(void)
     FOR_NB_SCREENS(i)
         global_status.font_id[i] = FONT_SYSFIXED;
     font_init();
+    printf("Logo init\n");
     show_logo_boot();
     button_init();
     backlight_init();
@@ -492,7 +509,7 @@ static void init(void)
     radio_init();
 #endif
 
-#ifndef MINIMAL_KERNEL_BUILD
+#ifndef BLOB // MINIMAL_KERNEL_BUILD
     /* GUI/UI initialization - only in full build mode */
     /* Keep the order of this 3 (viewportmanager handles statusbars)
      * Must be done before any code uses the multi-screen API */
@@ -507,15 +524,16 @@ static void init(void)
 
     storage_init();
 
-#ifndef MINIMAL_KERNEL_BUILD
+#ifndef BLOB //MINIMAL_KERNEL_BUILD
     /* Audio initialization - only in full build mode */
     pcm_init();
     dsp_init();
 #else
     printf("Minimal build: Skipping PCM and DSP init\n");
+    logf("logf() test fired\n");
 #endif
 
-#ifndef MINIMAL_KERNEL_BUILD
+#ifndef BLOB //MINIMAL_KERNEL_BUILD
     /* Settings system - only in full build mode */
     settings_reset();
     settings_load();
@@ -534,7 +552,7 @@ static void init(void)
     init_tagcache();
 #endif
 
-#ifndef MINIMAL_KERNEL_BUILD
+#ifndef BLOB //MINIMAL_KERNEL_BUILD
     /* UI-related subsystems - only in full build mode */
     tree_mem_init();
     filetype_init();
@@ -544,7 +562,7 @@ static void init(void)
     printf("Minimal build: Skipping tree, filetype, playlist, shortcuts init\n");
 #endif
 
-#ifndef MINIMAL_KERNEL_BUILD
+#ifndef BLOB //MINIMAL_KERNEL_BUILD
     /* Audio - only in full build mode */
     audio_init();
     talk_announce_voice_invalid(); /* notify user w/ voice prompt if voice file invalid */
@@ -552,7 +570,7 @@ static void init(void)
     printf("Minimal build: Skipping audio init\n");
 #endif
 
-#ifndef MINIMAL_KERNEL_BUILD
+#ifndef BLOB //MINIMAL_KERNEL_BUILD
     /* Skins - only in full build mode */
     settings_apply_skins();
 #else
