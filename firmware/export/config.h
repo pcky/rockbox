@@ -96,6 +96,7 @@
 #define PLATFORM_ANDROID (1<<2)
 #define PLATFORM_SDL     (1<<3)
 #define PLATFORM_CTRU    (1<<4)
+#define PLATFORM_WASM    (1<<5)
 
 /* CONFIG_KEYPAD */
 #define IRIVER_H100_PAD     4
@@ -168,6 +169,7 @@
 #define RG_NANO_PAD        77
 #define CTRU_PAD           78
 #define HIBY_R3PROII_PAD   79
+#define WASM_PAD           80
 
 /* CONFIG_REMOTE_KEYPAD */
 #define H100_REMOTE   1
@@ -534,6 +536,8 @@ Lyre prototype 1 */
 #include "config/sansaconnect.h"
 #elif defined(SDLAPP)
 #include "config/sdlapp.h"
+#elif defined(WASM)
+#include "config/wasm.h"
 #elif defined(ANDROID)
 #include "config/android.h"
 #elif defined(SAMSUNG_YPR0)
@@ -1037,6 +1041,7 @@ Lyre prototype 1 */
 #if defined(ASSEMBLER_THREADS) \
     || defined(HAVE_WIN32_FIBER_THREADS) \
     || defined(HAVE_SIGALTSTACK_THREADS) \
+    || defined(HAVE_WASM_FIBER_THREADS) \
     || defined(CTRU)
 #define HAVE_PRIORITY_SCHEDULING
 #endif

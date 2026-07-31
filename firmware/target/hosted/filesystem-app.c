@@ -55,8 +55,10 @@
 #if defined(HAVE_MULTIDRIVE) || defined(HAVE_SPECIAL_DIRS)
 #if (CONFIG_PLATFORM & PLATFORM_ANDROID)
 static const char rbhome[] = "/sdcard";
-#elif (CONFIG_PLATFORM & PLATFORM_SDL) \
+#elif (CONFIG_PLATFORM & (PLATFORM_SDL|PLATFORM_WASM)) \
         && !defined(__PCTOOL__)
+/* Determined at runtime from RBROOT/HOME, as for the SDL application. Under
+ * emscripten that resolves inside MEMFS/IDBFS. */
 static const char *rbhome;
 #elif defined(PIVOT_ROOT)
 static const char rbhome[] = PIVOT_ROOT;

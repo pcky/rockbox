@@ -25,7 +25,45 @@
 
 /* generic thread.h */
 
-#if defined(HAVE_WIN32_FIBER_THREADS) || defined(HAVE_SIGALTSTACK_THREADS)
+#if defined(HAVE_WASM_FIBER_THREADS)
+
+#include <emscripten/fiber.h>
+#include <errno.h>
+
+/* Size of the per-thread asyncify stack -- where the unwind spills the live
+ * frames of a suspended fiber. This is NOT the C stack, and it is NOT
+ * ASYNCIFY_STACK_SIZE (that setting only covers emscripten's implicit sleeps).
+ * Overflowing it traps on an "unreachable" instruction with no diagnostic, so
+ * it is sized with headroom: measured usage is around 29 bytes per stack frame,
+ * i.e. ~1.8 KiB at call depth 60. */
+#define WASM_ASYNCIFY_STACK_SIZE 0x4000 /* 16 KiB */
+
+/* Hand the browser a slice at least this often. Note this bounds how often we
+ * *check*, not the worst stall: the check lives in store_context(), so a thread
+ * that computes for longer than this without yielding still blocks the tab for
+ * that long. */
+#define WASM_BROWSER_SLICE_MS 8
+
+/* First five members deliberately match the layout below, so create_thread()'s
+ * context.sp write and the shared THREAD_STARTUP_INIT keep working. */
+struct regs
+{
+    void (*start)(void); /* thread's entry point, or NULL when started */
+    void *uc;            /* this thread's asyncify stack (pool slot) */
+    uintptr_t sp;        /* stack pointer, sampled in store_context */
+    size_t stack_size;   /* C stack size */
+    uintptr_t stack;     /* pointer to start of the stack buffer */
+    void (*entry)(void); /* saved copy of start, read by start_thread() */
+    emscripten_fiber_t fiber;
+};
+
+/* Not win32's 0x1000: a Win32 fiber stack is an OS reservation that grows on
+ * demand, whereas a wasm fiber stack is a fixed slab and overflowing it
+ * silently corrupts memory. Sits between native ARM's 0x2000 and the
+ * sigaltstack builds' ~40 KiB. */
+#define DEFAULT_STACK_SIZE 0x4000 /* Bytes */
+
+#elif defined(HAVE_WIN32_FIBER_THREADS) || defined(HAVE_SIGALTSTACK_THREADS)
 
 struct regs
 {

@@ -143,6 +143,10 @@ else # core
     include $(ROOTDIR)/firmware/target/hosted/samsungypr/ypr0/ypr0.make
   endif
 
+  ifneq (,$(findstring wasm,$(APP_TYPE)))
+    include $(ROOTDIR)/firmware/target/hosted/wasm/wasm.make
+  endif
+
   ifneq (,$(findstring ypr1,$(APP_TYPE)))
     include $(ROOTDIR)/firmware/target/hosted/samsungypr/ypr1/ypr1.make
   endif

@@ -19,7 +19,7 @@ target/hosted/cpuinfo-linux.c
 target/hosted/cpufreq-linux.c
 #endif
 
-#if !defined(SAMSUNG_YPR0) || defined(SIMULATOR) /* uses as3514 rtc */
+#if (!defined(SAMSUNG_YPR0) && !defined(WASM)) || defined(SIMULATOR) /* uses as3514 rtc */
 target/hosted/rtc.c
 #endif
 
@@ -104,6 +104,17 @@ target/hosted/filesystem-unix.c
 #if defined(APPLICATION) && !defined(CTRU)
 target/hosted/filesystem-app.c
 #endif /* APPLICATION */
+
+#if defined(WASM)
+/* Hosted, but not SDL: the browser is driven through thin drivers in the shape
+ * of a real embedded target. filesystem-unix.c works unchanged because
+ * emscripten's MEMFS/IDBFS present a POSIX API. kernel-wasm.c replaces
+ * kernel-unix.c, whose POSIX timer/signal tick has no wasm equivalent. */
+target/hosted/wasm/kernel-wasm.c
+target/hosted/wasm/rtc-wasm.c
+target/hosted/filesystem-unix.c
+target/hosted/lc-unix.c
+#endif
 
 #if (defined(SAMSUNG_YPR0) || defined(SAMSUNG_YPR1)) && !defined(SIMULATOR)
 target/hosted/kernel-unix.c
@@ -599,6 +610,8 @@ drivers/audio/as3514.c
 drivers/audio/wm8978.c
 #elif defined(CTRU)
 drivers/audio/ctru.c
+#elif defined(WASM)
+drivers/audio/wasm.c
 #endif
 #endif /* (CONFIG_PLATFORM & PLATFORM_NATIVE) */
 #endif /* !defined(BOOTLOADER) */

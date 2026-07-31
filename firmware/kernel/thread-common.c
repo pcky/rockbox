@@ -307,10 +307,21 @@ int thread_get_debug_info(unsigned int thread_id,
 #if !defined(HAVE_SDL_THREADS) && !defined(CTRU)
         infop->stack_usage = stack_usage(thread->stack, thread->stack_size);
 
-        size_t stack_used_current =
-            thread->stack_size - (thread->context.sp - (uintptr_t)thread->stack);
+        /* Hosted main threads report stack_size 0 (their stack is the host's,
+         * not ours). Guard the division: on most targets that would merely be
+         * undefined, but wasm traps on integer divide-by-zero, which would take
+         * the whole program down from the debug menu. */
+        if (thread->stack_size > 0)
+        {
+            size_t stack_used_current =
+                thread->stack_size - (thread->context.sp - (uintptr_t)thread->stack);
 
-        infop->stack_usage_cur = stack_used_current * 100 / thread->stack_size;
+            infop->stack_usage_cur = stack_used_current * 100 / thread->stack_size;
+        }
+        else
+        {
+            infop->stack_usage_cur = 0;
+        }
 #endif
 #if NUM_CORES > 1
         infop->core = thread->core;

@@ -72,11 +72,22 @@ include $(RBCODECLIB_DIR)/codecs/libgme/libhes.make
 include $(RBCODECLIB_DIR)/codecs/libgme/libnsf.make
 include $(RBCODECLIB_DIR)/codecs/libgme/libsgc.make
 include $(RBCODECLIB_DIR)/codecs/libgme/libvgm.make
+# clang/wasm has no libgcc; compiler-rt is linked automatically instead.
+ifneq (,$(findstring wasm,$(APP_TYPE)))
+CODEC_LIBGCC :=
+else
+CODEC_LIBGCC := -lgcc
+endif
+
 include $(RBCODECLIB_DIR)/codecs/libgme/libkss.make
 include $(RBCODECLIB_DIR)/codecs/libgme/libemu2413.make
 include $(RBCODECLIB_DIR)/codecs/libopus/libopus.make
+# cRSID needs GCC nested functions; not buildable with clang/emcc.
 ifneq ($(MEMORYSIZE),2)
+ifneq (,$(findstring wasm,$(APP_TYPE)))
+else
 include $(RBCODECLIB_DIR)/codecs/cRSID/cRSID.make
+endif
 endif
 
 ifeq ($(shell expr $(GCCNUM) \> 600),1)
@@ -238,11 +249,11 @@ $(CODECDIR)/%-pre.map: $(CODEC_CRT0) $(CODECLINK_LDS) $(CODECDIR)/%.o $(CODEC_LI
 	$(call PRINTS,LD $(@F))$(CC) $(CODECFLAGS) -o $(CODECDIR)/$*-pre.elf \
 		$(filter %.o, $^) \
 		$(filter-out $(CODECLIB),$(filter %.a, $+)) $(CODECLIB) \
-		-lgcc $(subst .map,-pre.map,$(CODECLDFLAGS))
+		$(CODEC_LIBGCC) $(subst .map,-pre.map,$(CODECLDFLAGS))
 
 $(CODECDIR)/%.codec: $(CODECDIR)/%.o
 	$(call PRINTS,LD $(@F))$(CC) $(CODECFLAGS) -o $(CODECDIR)/$*.elf \
 		$(filter %.o, $^) \
 		$(filter %.a, $+) \
-		-lgcc $(CODECLDFLAGS)
+		$(CODEC_LIBGCC) $(CODECLDFLAGS)
 	$(SILENT)$(call objcopy,$(CODECDIR)/$*.elf,$@)

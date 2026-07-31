@@ -972,6 +972,73 @@ devkitarmcc () {
 }
 
 
+emscriptencc () {
+    if [ -z "$EMSDK" ]; then
+        echo "ERROR: You need the Emscripten SDK installed and activated."
+        echo "Source emsdk_env.sh so that EMSDK points at the SDK root."
+        echo "More info at https://emscripten.org/docs/getting_started/"
+        exit
+    fi
+
+    if [ ! -n "`findtool emcc`" ]; then
+        echo "ERROR: emcc not found, please activate the SDK and run configure again."
+        exit
+    fi
+
+    # No arch-specific assembly exists for wasm, and none can: follow the other
+    # hosted application targets and take the generic C paths.
+    arch="none"
+    endian="little"
+
+    CC=emcc
+    CPP="emcc -E"
+    LD=emcc
+    AR=emar
+    AS=emcc
+    OC=llvm-objcopy
+    RANLIB=emranlib
+    WINDRES=windres
+    DLLTOOL=dlltool
+    DLLWRAP=dllwrap
+
+    GCCOPTS=`echo $CCOPTS | sed -e s/-ffreestanding// -e s/-nostdlib//`
+    GCCOPTS="$GCCOPTS -fno-builtin -g -Wno-unused-result -D_GNU_SOURCE=1"
+
+    # Asyncify is what makes Rockbox's own cooperative scheduler work here: it
+    # backs emscripten's fiber API, which firmware/asm/thread-wasm.c uses for
+    # context switching, and it lets the never-returning main loop unwind to the
+    # browser event loop and rewind again. It also requires optimisation --
+    # unoptimised Asyncify output is enormous.
+    #
+    # Note there is deliberately no -pthread and no -sUSE_SDL here. Single
+    # threaded means no SharedArrayBuffer, which means the result can be hosted
+    # without COOP/COEP cross-origin-isolation headers.
+    GCCOPTIMIZE="-O2"
+    GCCOPTS="$GCCOPTS -fPIC"
+
+    LDOPTS="$LDOPTS -lm -sASYNCIFY -O2 -sALLOW_MEMORY_GROWTH -sEXIT_RUNTIME=0"
+    LDOPTS="$LDOPTS -sMAIN_MODULE=2 -sSTACK_SIZE=1MB -sINITIAL_MEMORY=128MB"
+
+    GLOBAL_LDOPTS=`echo $GLOBAL_LDOPTS | sed -e s/-Wl,-z,defs// -e s/-Wl,-z,noexecstack//`
+
+    # Codecs and plugins are SIDE_MODULEs loaded with dlopen(). They must be
+    # built with Asyncify too: a codec calling back into the core leaves frames
+    # on the stack that an unwind has to cross.
+    SHARED_CFLAGS="-fPIC -fvisibility=default"
+    SHARED_LDFLAGS="-sSIDE_MODULE=1 -sASYNCIFY -O2"
+
+    # This function deliberately does NOT call simcc(). Two traps live in there:
+    # the app_type test in the thread-support block is unquoted and evaluates
+    # true for any app_type, and check_sigaltstack() compiles successfully under
+    # emcc (musl declares sigaltstack) even though wasm cannot switch stacks that
+    # way. Either would silently select the wrong backend. Setting it here, as
+    # androidcc and funkeycc do, avoids both by construction.
+    thread_support="HAVE_WASM_FIBER_THREADS"
+
+    extradefines="$extradefines -DWASM"
+    rbdir="/.rockbox"
+}
+
 do_bootloader() {
       appsdir='$(ROOTDIR)/bootloader'
       apps="bootloader"
@@ -1745,6 +1812,9 @@ cat <<EOF
 
  ==Nintendo==
  290) Nintendo 3DS (WIP)
+
+ ==WebAssembly==
+ 205) Browser (WIP)
 
 EOF
 
@@ -3413,6 +3483,32 @@ fi
     # architecture, manufacturer and model for the target-tree build
     t_cpu="hosted"
     t_manufacturer="sdl"
+    t_model="app"
+    ;;
+
+   205|wasm)
+    application="yes"
+    target_id=125
+    modelname="wasm"
+    app_type="wasm-app"
+    target="WASM"
+    app_set_paths
+    app_set_lcd_size
+    memory=64
+    uname=`uname`
+    emscriptencc
+    tool="cp "
+    boottool="cp "
+    bmp2rb_mono="$rootdir/tools/bmp2rb -f 0"
+    bmp2rb_native="$rootdir/tools/bmp2rb -f 9"
+    output="rockbox.html"
+    bootoutput="rockbox.html"
+    appextra="recorder:gui:radio"
+    # plugins are SIDE_MODULEs like codecs; defer until codecs are proven
+    plugins="no"
+    # architecture, manufacturer and model for the target-tree build
+    t_cpu="hosted"
+    t_manufacturer="wasm"
     t_model="app"
     ;;
 

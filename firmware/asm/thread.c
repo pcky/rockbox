@@ -1,5 +1,7 @@
   /* First some generic implementations */
-#if defined(HAVE_WIN32_FIBER_THREADS)
+#if defined(HAVE_WASM_FIBER_THREADS)
+  #include "thread-wasm.c"
+#elif defined(HAVE_WIN32_FIBER_THREADS)
   #include "thread-win32.c"
 #elif defined(HAVE_SIGALTSTACK_THREADS)
   #include "thread-unix.c"
