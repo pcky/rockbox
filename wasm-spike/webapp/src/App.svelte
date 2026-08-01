@@ -22,7 +22,7 @@
   </header>
 
   <main
-    class="flex min-h-0 flex-1 flex-col items-center gap-4 overflow-y-auto p-4 sm:p-6 lg:flex-row lg:items-start lg:justify-center lg:gap-8"
+    class="flex min-h-0 flex-1 flex-col items-center gap-4 overflow-y-auto p-4 sm:p-6 lg:flex-row lg:items-center lg:justify-center lg:gap-8"
   >
     <div class="flex w-full flex-1 items-start justify-center lg:h-full lg:items-center">
       <Screen />
