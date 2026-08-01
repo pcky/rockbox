@@ -20,8 +20,6 @@
  *
  ****************************************************************************/
 
-#include <stdio.h>
-#include <stdlib.h>
 #include <emscripten/fiber.h>
 #include <emscripten/stack.h>
 #include <emscripten/emscripten.h>
@@ -151,25 +149,6 @@ void wasm_visit_browser(unsigned int ms)
     if (!idle_ready || wasm_cur_fiber == &idle_fiber)
         return;
 
-    /* Watchdog: if the tick has not advanced across many browser trips, the
-     * irq level is stuck and masking is the reason. Bounded output. */
-    {
-        static int visits, warned;
-        static long last_seen_tick;
-
-        if (++visits >= 200)
-        {
-            visits = 0;
-            if (current_tick == last_seen_tick && warned < 5)
-            {
-                warned++;
-                printf("[irq] tick stalled at %ld, wasm_irq_level=%d\n",
-                       current_tick, wasm_irq_level);
-            }
-            last_seen_tick = current_tick;
-        }
-    }
-
     idle_sleep_ms = ms;
     idle_return = wasm_cur_fiber;
     wasm_cur_fiber = &idle_fiber;
@@ -195,9 +174,20 @@ static bool tick_running;
  * interrupt cannot touch. */
 int wasm_irq_level;
 
+/* A gap between calls far past any real switch interval -- normal switches
+ * run thousands of times a second, and even a slice ceded to the browser
+ * (WASM_BROWSER_SLICE_MS) is single-digit milliseconds -- means the JS main
+ * thread itself was stalled rather than that ticks were simply due. iOS
+ * Safari in particular can suspend a backgrounded tab's timers outright, for
+ * an arbitrary duration; ScriptProcessorNode audio callbacks live on that
+ * same main thread, so nothing was actually playing during the gap either.
+ * Anything over this counts as a stall, not a long-running foreground task. */
+#define WASM_STALL_GAP_MS 500
+
 void wasm_tick_catchup(void)
 {
     static bool in_tick;
+    static double last_seen_ms;
 
     if (!tick_running)
         return;
@@ -207,8 +197,24 @@ void wasm_tick_catchup(void)
     if (wasm_irq_level > 0 || in_tick)
         return;
 
-    long new_tick = (long)((emscripten_get_now() - tick_epoch_ms)
-                           / (1000 / HZ));
+    double now_ms = emscripten_get_now();
+
+    /* Push the epoch forward by the stall's length, so the catch-up below
+     * advances by only the tick or two a normal switch interval would have
+     * produced anyway. Without this, a background stall would otherwise
+     * replay potentially thousands of missed ticks in the tight loop below,
+     * back to back with no browser trip between them -- and every tick task
+     * would believe that much real playback time had actually elapsed while
+     * nothing was serviced, rather than that it simply did not happen. */
+    if (last_seen_ms > 0)
+    {
+        double gap = now_ms - last_seen_ms;
+        if (gap > WASM_STALL_GAP_MS)
+            tick_epoch_ms += gap - (1000.0 / HZ);
+    }
+    last_seen_ms = now_ms;
+
+    long new_tick = (long)((now_ms - tick_epoch_ms) / (1000 / HZ));
 
     if (new_tick == current_tick)
         return;
