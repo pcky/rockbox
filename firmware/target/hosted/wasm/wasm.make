@@ -19,10 +19,11 @@ SIMFLAGS += $(INCLUDES) $(DEFINES) -DHAVE_CONFIG_H $(GCCOPTS)
 WASM_RBROOT := $(BUILDDIR)/rbroot
 WASM_PRELOAD := $(if $(wildcard $(WASM_RBROOT)/.rockbox),--preload-file $(WASM_RBROOT)@/,)
 
-# emcc infers the output kind from the extension: .html gives us a page plus
-# the .js loader and the .wasm itself. No objcopy step -- unlike ypr0, there is
-# no ELF to strip down here.
-$(BUILDDIR)/rockbox.html : $$(OBJ) $(FIRMLIB) $(VOICESPEEXLIB) $(CORE_LIBS)
+# emcc infers the output kind from the extension: .js gives us just the JS
+# loader and the .wasm itself, no default HTML shell -- the Svelte PWA in
+# wasm-spike/webapp/ hosts the module in its own page instead. No objcopy
+# step -- unlike ypr0, there is no ELF to strip down here.
+$(BUILDDIR)/$(BINARY) : $$(OBJ) $(FIRMLIB) $(VOICESPEEXLIB) $(CORE_LIBS)
 	$(call PRINTS,LD $(@F))$(CC) $(GCCOPTS) -o $@ $(OBJ) \
 		-L$(BUILDDIR)/firmware -lfirmware \
 		-L$(RBCODEC_BLD)/codecs $(call a2lnk, $(VOICESPEEXLIB)) \

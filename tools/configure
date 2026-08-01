@@ -1019,6 +1019,11 @@ emscriptencc () {
     LDOPTS="$LDOPTS -lm -sASYNCIFY -O2 -sALLOW_MEMORY_GROWTH -sEXIT_RUNTIME=0"
     LDOPTS="$LDOPTS -sMAIN_MODULE=2 -sSTACK_SIZE=1MB -sINITIAL_MEMORY=128MB"
 
+    # IDBFS backs the persistent /music mount in usermedia-wasm.c (imported
+    # files surviving a reload). The IDBFS global it uses only exists in the
+    # JS runtime once this library is linked in.
+    LDOPTS="$LDOPTS -lidbfs.js"
+
     # MAIN_MODULE=2 keeps only what the core itself references, so anything the
     # codec SIDE_MODULEs import has to be named explicitly or dlopen() fails
     # with "undefined symbol". Determined by reading the import sections of the
@@ -1031,7 +1036,17 @@ emscriptencc () {
     # Codecs and plugins are SIDE_MODULEs loaded with dlopen(). They must be
     # built with Asyncify too: a codec calling back into the core leaves frames
     # on the stack that an unwind has to cross.
-    SHARED_CFLAGS="-fPIC -fvisibility=default"
+    #
+    # -fvisibility=hidden, not default: Emscripten's dynamic linker merges
+    # default-visibility globals across independently dlopen()ed modules by
+    # name, first definition wins. Every codec defines "struct codec_api *ci"
+    # (codec_crt0.c) -- with default visibility, every codec loaded after the
+    # first one silently rebinds its "ci" (and any other same-named global) to
+    # the first codec's storage instead of its own, so only the first-loaded
+    # codec type ever works. codecs.h's CODEC_HEADER macro already re-marks
+    # just __header as visibility("default") for this exact hidden-by-default
+    # scheme; every other SHARED_CFLAGS in this file uses hidden too.
+    SHARED_CFLAGS="-fPIC -fvisibility=hidden"
     SHARED_LDFLAGS="-sSIDE_MODULE=1 -sASYNCIFY -O2"
 
     # This function deliberately does NOT call simcc(). Two traps live in there:
@@ -3508,8 +3523,8 @@ fi
     boottool="cp "
     bmp2rb_mono="$rootdir/tools/bmp2rb -f 0"
     bmp2rb_native="$rootdir/tools/bmp2rb -f 9"
-    output="rockbox.html"
-    bootoutput="rockbox.html"
+    output="rockbox.js"
+    bootoutput="rockbox.js"
     appextra="recorder:gui:radio"
     # plugins are SIDE_MODULEs like codecs; defer until codecs are proven
     plugins="no"

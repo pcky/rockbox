@@ -57,6 +57,11 @@ EM_JS(void, js_button_init, (), {
     });
     /* A tab that loses focus would otherwise keep keys stuck down. */
     window.addEventListener('blur', function() { Module.__btn = 0; });
+
+    /* The on-screen D-pad is now a Svelte component (wasm-spike/webapp/,
+     * Controls.svelte) that writes the same bits into Module.__btn on
+     * pointer events -- see src/lib/buttonBits.ts for the mirrored values.
+     * This driver owns only the bitmask and the keyboard listeners above. */
 });
 
 EM_JS(int, js_button_read, (), { return Module.__btn | 0; });

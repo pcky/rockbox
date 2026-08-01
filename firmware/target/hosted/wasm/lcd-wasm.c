@@ -36,15 +36,22 @@ EM_JS(void, js_lcd_init, (int w, int h), {
     /* Headless (node) smoke tests have no DOM; run without a display rather
      * than aborting, so the kernel and scheduler can be exercised there. */
     if (typeof document === 'undefined') return;
+
+    /* The page (wasm-spike/webapp/, a Svelte app) owns the whole DOM/layout
+     * now: it renders #canvas itself and puts it on Module.canvas before
+     * rockbox.js loads, same as the stock emcc shell's inline script used to.
+     * This driver only owns the pixel contract -- backing-store size and the
+     * 2D context -- never CSS display size; Screen.svelte's ResizeObserver
+     * does the crisp-integer-zoom sizing that used to live here. */
     var c = document.getElementById('canvas');
     if (!c) {
         c = document.createElement('canvas');
         c.id = 'canvas';
         document.body.appendChild(c);
     }
+
     c.width = w;
     c.height = h;
-    c.style.imageRendering = 'pixelated';
     Module.__lcdCtx = c.getContext('2d', { alpha: false });
     Module.__lcdCtx.imageSmoothingEnabled = false;
 });
