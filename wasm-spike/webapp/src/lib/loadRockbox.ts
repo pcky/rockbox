@@ -28,6 +28,18 @@ export function loadRockbox(canvas: HTMLCanvasElement) {
 
   window.Module = {
     canvas,
+    // rockbox.wasm resolves fine without this (Emscripten derives it from
+    // the <script>'s own src), but the --preload-file package loader
+    // (rockbox.data) falls back to a bare relative path when locateFile is
+    // unset -- which resolves against the *page's* URL, not the script's.
+    // Since the page is served from "/" and the build output lives under
+    // "/rb/", that silently 404s -- except Vite's dev/preview SPA fallback
+    // returns index.html with a 200 for any unmatched path, so Emscripten
+    // sees a "successful" fetch and loads index.html's bytes as if they
+    // were the 13MB data package instead of failing loudly.
+    locateFile(path: string) {
+      return `/rb/${path}`
+    },
     print(...args: unknown[]) {
       console.log(...args)
     },
