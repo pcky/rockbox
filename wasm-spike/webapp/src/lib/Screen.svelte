@@ -38,6 +38,7 @@
 <div
   bind:this={container}
   class="flex w-full max-w-[640px] items-center justify-center overflow-hidden rounded-2xl bg-black p-3 ring-1 ring-white/10 sm:p-4"
+  style:aspect-ratio="{LCD_WIDTH} / {LCD_HEIGHT}"
 >
   <canvas
     bind:this={canvas}
