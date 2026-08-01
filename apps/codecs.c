@@ -222,15 +222,7 @@ static int codec_load_ram(struct codec_api *api)
     *(c_hdr->api) = api;
 
     logf("Codec: calling entrypoint");
-#ifdef WASM
-    {
-        int rc = c_hdr->entry_point(CODEC_LOAD);
-        printf("[codec] CODEC_LOAD -> %d\n", rc);
-        return rc;
-    }
-#else
     return c_hdr->entry_point(CODEC_LOAD);
-#endif
 }
 
 int codec_load_buf(int hid, struct codec_api *api)
@@ -276,15 +268,7 @@ int codec_run_proc(void)
     }
 
     logf("Codec: entering run state");
-#ifdef WASM
-    {
-        int rc = c_hdr->run_proc();
-        printf("[codec] run_proc -> %d\n", rc);
-        return rc;
-    }
-#else
     return c_hdr->run_proc();
-#endif
 }
 
 int codec_close(void)
